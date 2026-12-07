@@ -1,8 +1,10 @@
 """Service for managing paper coordinates and clustering."""
 
+import asyncio
 import logging
 import time
 from collections import Counter, defaultdict
+from collections.abc import Callable
 from datetime import UTC, datetime
 
 from src.domain.entities.coordinates import Cluster, PaperCoordinates
@@ -28,6 +30,8 @@ class CoordinatesService:
         dim_reducer: DimensionalityReductionPort,
         clusterer: ClusteringPort,
         storage: CoordinatesStoragePort | None = None,
+        staleness_check_interval: float = 30.0,
+        clock: Callable[[], float] = time.time,
     ):
         """Initialize the coordinates service.
 
@@ -36,23 +40,40 @@ class CoordinatesService:
             dim_reducer: Adapter for dimensionality reduction (UMAP).
             clusterer: Adapter for clustering (HDBSCAN).
             storage: Optional adapter for persisting coordinates to storage.
+            staleness_check_interval: Minimum seconds between two database
+                checks by refresh_if_stale(), which runs on public read paths.
+            clock: Wall clock in seconds; tests pass a fake one. Not
+                time.monotonic: a machine resumed from a memory snapshot can
+                have a monotonic clock that did not count the suspension.
         """
         self._vector_store = vector_store
         self._dim_reducer = dim_reducer
         self._clusterer = clusterer
         self._storage = storage
+        self._staleness_check_interval = staleness_check_interval
+        self._clock = clock
 
         # In-memory cache for computed data
         self._paper_coordinates: list[PaperCoordinates] = []
         self._clusters: list[Cluster] = []
         self._computed_at: datetime | None = None
 
+        # One recompute at a time: the reducer and clusterer keep per-run state,
+        # and a caller that waits here gets the result instead of a second run.
+        self._recompute_lock = asyncio.Lock()
+        # Coordinates loaded from storage may come from older clustering code,
+        # so only a recompute in this process makes them current.
+        self._computed_in_process = False
+        self._last_synced_at: float | None = None
+
     async def initialize(self) -> None:
         """Initialize service by loading persisted data if available.
 
-        Call this method on startup to restore coordinates from storage.
+        Call this method on startup to restore coordinates from storage. They
+        are served only until refresh_if_stale() recomputes them, or for longer
+        if that fails (for example while the database is unreachable).
         Note: UMAP will not be fitted after loading, so get_query_coordinates()
-        will return None until recompute_all() is called.
+        will return None until a recompute runs.
         """
         if self._storage is None:
             return
@@ -70,18 +91,62 @@ class CoordinatesService:
         except Exception as e:
             logger.warning(f"Failed to load coordinates from storage: {e}")
 
-    async def ensure_computed(self) -> None:
-        """Recompute coordinates if the cache is empty.
+    async def refresh_if_stale(self) -> bool:
+        """Recompute when the Atlas no longer matches the papers in the database.
 
-        Call this on startup after initialize(): production persists the
-        cache in ephemeral storage, so a deploy leaves the Research Atlas
-        empty until a recompute runs. recompute_all() handles an empty
-        corpus gracefully, so no pre-check is needed.
+        The Atlas is stale until this process has computed it, since stored
+        coordinates may come from older code (the 2026-12-07 deploy kept serving
+        clusters from the replaced clustering). It is also stale whenever the
+        papers with embeddings differ from the papers it shows: the batch-ingest
+        CLI writes to the database without telling this process.
+
+        The database is checked at most once per staleness_check_interval, and
+        callers that arrive during a recompute wait for it instead of starting
+        another. A failure is logged and leaves the current Atlas in place, so
+        a read never fails because a refresh did.
+
+        Returns:
+            True if the Atlas was recomputed.
         """
-        if self.is_computed:
-            return
-        logger.info("Coordinates cache empty — recomputing from vector store")
-        await self.recompute_all()
+        async with self._recompute_lock:
+            if self._synced_recently():
+                return False
+            # Recorded before any I/O, so a failing database is retried once
+            # per interval rather than on every read
+            self._last_synced_at = self._clock()
+            try:
+                if not await self._is_stale():
+                    return False
+                await self._recompute()
+            except Exception:
+                logger.exception("Research Atlas refresh failed; serving the coordinates it has")
+                return False
+            return True
+
+    def _synced_recently(self) -> bool:
+        """Whether a check or recompute ran within the staleness interval."""
+        if self._last_synced_at is None:
+            return False
+        elapsed = self._clock() - self._last_synced_at
+        # A wall clock stepped backwards gives a negative age: check, don't wait
+        return 0 <= elapsed < self._staleness_check_interval
+
+    async def _is_stale(self) -> bool:
+        """Compare the Atlas with the database; the caller holds the lock."""
+        if not self._computed_in_process:
+            logger.info("Research Atlas not computed by this process yet; recomputing")
+            return True
+
+        database_ids = await self._vector_store.get_embedded_paper_ids()
+        atlas_ids = {c.paper_id for c in self._paper_coordinates}
+        if database_ids == atlas_ids:
+            return False
+
+        logger.info(
+            f"Research Atlas is stale ({len(database_ids - atlas_ids)} papers added, "
+            f"{len(atlas_ids - database_ids)} removed since {self._computed_at}); recomputing"
+        )
+        return True
 
     @property
     def is_computed(self) -> bool:
@@ -112,12 +177,20 @@ class CoordinatesService:
     async def recompute_all(self) -> dict:
         """Recompute all coordinates and clusters.
 
-        This is the main method triggered by admin to refresh the visualization data.
+        This is what the admin Recompute button triggers. It waits for any
+        recompute already running, then always runs its own, and unlike
+        refresh_if_stale() it lets failures propagate.
 
         Returns:
             Dictionary with computation stats.
         """
+        async with self._recompute_lock:
+            return await self._recompute()
+
+    async def _recompute(self) -> dict:
+        """Run the recompute; the caller holds the lock."""
         start_time = time.perf_counter()
+        self._last_synced_at = self._clock()
 
         logger.info("Starting coordinate recomputation...")
 
@@ -129,6 +202,7 @@ class CoordinatesService:
             self._paper_coordinates = []
             self._clusters = []
             self._computed_at = datetime.now(UTC)
+            self._computed_in_process = True
             return {
                 "papers_processed": 0,
                 "clusters_found": 0,
@@ -170,6 +244,7 @@ class CoordinatesService:
         self._clusters = self._build_clusters(cluster_labels, paper_ids, paper_metadata)
 
         self._computed_at = datetime.now(UTC)
+        self._computed_in_process = True
 
         # Persist to storage if available
         if self._storage is not None:
@@ -326,6 +401,7 @@ class CoordinatesService:
         self._paper_coordinates = []
         self._clusters = []
         self._computed_at = None
+        self._last_synced_at = None
 
         if self._storage is not None:
             await self._storage.clear()

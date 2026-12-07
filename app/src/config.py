@@ -27,9 +27,16 @@ class Settings(BaseSettings):
     # HTTP hardening
     max_request_body_bytes: int = 1_048_576  # Reject request bodies larger than 1 MiB
 
-    # Research Atlas: recompute UMAP coordinates on startup when the cache is
-    # empty (production cache storage is ephemeral and wiped by deploys)
+    # Research Atlas: the stored coordinates can come from older clustering code
+    # or miss papers another process ingested, so the app recomputes them once
+    # per process and whenever the papers with embeddings change. This starts
+    # the first recompute in the background at startup instead of on the first
+    # Atlas request.
     recompute_coordinates_on_startup: bool = True
+    # Minimum seconds between two checks of the database for papers the Atlas
+    # does not show. The check runs on public read paths, so this caps its
+    # database load whatever the traffic.
+    atlas_staleness_check_interval_seconds: float = 30.0
 
     # Embedding Configuration (FastEmbed with ONNX Runtime)
     embedding_model: str = "sentence-transformers/all-MiniLM-L6-v2"  # FastEmbed format

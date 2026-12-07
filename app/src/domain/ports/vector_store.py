@@ -87,3 +87,16 @@ class VectorStorePort(ABC):
             List of (paper_id, mean_embedding) tuples.
         """
         ...
+
+    @abstractmethod
+    async def get_embedded_paper_ids(self) -> set[str]:
+        """Get the IDs of papers that have at least one embedded chunk.
+
+        These are exactly the papers get_paper_embeddings() returns, without
+        transferring their vectors, so a caller can cheaply tell whether a
+        projection of those embeddings is out of date.
+
+        Returns:
+            Set of paper IDs.
+        """
+        ...

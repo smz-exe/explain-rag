@@ -63,13 +63,13 @@ def create_router(coordinates_service: CoordinatesService) -> APIRouter:
     async def get_embeddings() -> EmbeddingsResponse:
         """Get 3D coordinates for all papers.
 
-        Returns precomputed UMAP projections and cluster assignments
-        for visualization. Call POST /admin/papers/recompute-embeddings
-        to refresh the data.
+        Returns precomputed UMAP projections and cluster assignments for
+        visualization, recomputed first if the papers have changed since.
 
         Returns:
             List of papers with coordinates and cluster assignments.
         """
+        await coordinates_service.refresh_if_stale()
         coords = await coordinates_service.get_paper_coordinates()
         computed_at = coordinates_service.computed_at
 
@@ -92,11 +92,13 @@ def create_router(coordinates_service: CoordinatesService) -> APIRouter:
     async def get_clusters() -> ClustersResponse:
         """Get cluster information.
 
-        Returns auto-generated clusters with labels based on paper titles.
+        Returns auto-generated clusters with labels based on paper titles,
+        recomputed first if the papers have changed since.
 
         Returns:
             List of clusters with labels and paper IDs.
         """
+        await coordinates_service.refresh_if_stale()
         clusters = await coordinates_service.get_clusters()
         computed_at = coordinates_service.computed_at
 
@@ -140,7 +142,9 @@ def create_admin_router(coordinates_service: CoordinatesService) -> APIRouter:
         3. Runs HDBSCAN clustering to group similar papers
         4. Generates cluster labels from paper titles
 
-        The results are cached in memory until the next recompute.
+        The results are cached in memory and in storage. The Atlas also
+        recomputes itself when the papers change, so this is only needed to
+        force a fresh layout.
 
         Returns:
             Statistics about the recomputation.

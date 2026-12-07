@@ -70,9 +70,8 @@ export const getGetEmbeddingsPapersEmbeddingsGetUrl = () => {
 /**
  * Get 3D coordinates for all papers.
  *
- * Returns precomputed UMAP projections and cluster assignments
- * for visualization. Call POST /admin/papers/recompute-embeddings
- * to refresh the data.
+ * Returns precomputed UMAP projections and cluster assignments for
+ * visualization, recomputed first if the papers have changed since.
  *
  * Returns:
  *     List of papers with coordinates and cluster assignments.
@@ -190,7 +189,8 @@ export const getGetClustersPapersClustersGetUrl = () => {
 /**
  * Get cluster information.
  *
- * Returns auto-generated clusters with labels based on paper titles.
+ * Returns auto-generated clusters with labels based on paper titles,
+ * recomputed first if the papers have changed since.
  *
  * Returns:
  *     List of clusters with labels and paper IDs.
