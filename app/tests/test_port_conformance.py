@@ -210,7 +210,16 @@ class TestArchitectureRules:
         )
 
     def test_sdk_imports_stay_in_outbound_adapters(self):
-        sdk_packages = {"anthropic", "asyncpg", "arxiv", "fastembed", "fitz", "umap", "hdbscan"}
+        sdk_packages = {
+            "anthropic",
+            "asyncpg",
+            "arxiv",
+            "fastembed",
+            "fitz",
+            "pymupdf",
+            "umap",
+            "hdbscan",
+        }
         offenders: dict[str, set[str]] = {}
         for path in self._python_files():
             if "adapters/outbound" in path.as_posix():

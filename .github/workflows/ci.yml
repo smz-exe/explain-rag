@@ -30,16 +30,21 @@ jobs:
     env:
       DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:54322/postgres
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Install uv
-        uses: astral-sh/setup-uv@v5
+        # setup-uv publishes no major tags since v8, so this is a full version.
+        # The uv version matches the one the Dockerfile copies in.
+        uses: astral-sh/setup-uv@v10.4.2
         with:
+          version: "0.13.13"
           enable-cache: true
           cache-dependency-glob: app/uv.lock
 
       - name: Install dependencies
-        run: uv sync --extra dev
+        # --locked fails on a stale lockfile here instead of at deploy time,
+        # where the Dockerfile's `uv sync --locked` would reject it
+        run: uv sync --locked --extra dev
 
       - name: Lint (ruff check)
         run: uv run ruff check src/ tests/
@@ -66,18 +71,18 @@ jobs:
       run:
         working-directory: frontend
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Install pnpm
         # Version comes from frontend/package.json#packageManager
-        uses: pnpm/action-setup@v4
+        uses: pnpm/action-setup@v6
         with:
           package_json_file: frontend/package.json
 
       - name: Install Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
-          node-version: 22
+          node-version: 24
           cache: pnpm
           cache-dependency-path: frontend/pnpm-lock.yaml
 
@@ -107,17 +112,17 @@ jobs:
       run:
         working-directory: frontend
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Install pnpm
-        uses: pnpm/action-setup@v4
+        uses: pnpm/action-setup@v6
         with:
           package_json_file: frontend/package.json
 
       - name: Install Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
-          node-version: 22
+          node-version: 24
           cache: pnpm
           cache-dependency-path: frontend/pnpm-lock.yaml
 
@@ -137,7 +142,7 @@ jobs:
 
       - name: Upload report on failure
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: playwright-report
           path: frontend/playwright-report/
@@ -155,10 +160,12 @@ jobs:
       run:
         working-directory: app
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Install flyctl
-        uses: superfly/flyctl-actions/setup-flyctl@master
+        # Pinned to a commit: this job holds FLY_API_TOKEN, and the latest
+        # tag (1.5) still runs on Node 20. Commit is master as of 2026-10-30.
+        uses: superfly/flyctl-actions/setup-flyctl@98172f70657cb3e15db199af139be99bd3e61200
 
       - name: Deploy
         # No token guard: flyctl fails loudly on a missing FLY_API_TOKEN, which

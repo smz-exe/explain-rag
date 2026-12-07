@@ -6,8 +6,8 @@ import uuid
 from pathlib import Path
 
 import arxiv
-import fitz  # PyMuPDF
 import httpx
+import pymupdf
 from tenacity import (
     retry,
     retry_if_exception_type,
@@ -162,7 +162,7 @@ class ArxivPaperSource(PaperSourcePort):
         def extract():
             doc = None
             try:
-                doc = fitz.open(pdf_path)
+                doc = pymupdf.open(pdf_path)
                 text_parts = []
                 for page_num, page in enumerate(doc):
                     try:
