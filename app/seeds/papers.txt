@@ -1,28 +1,152 @@
 # Curated seed corpus for ExplainRAG.
-# Complements the interpretability/attention papers already in the store with
-# retrieval-augmented generation, LLM foundations, and mechanistic
-# interpretability classics. One arXiv ID per line; '#' starts a comment.
+# Well-known papers on retrieval-augmented generation, language model
+# training, alignment, reasoning, efficiency, interpretability, and attention
+# architectures, grouped by theme so the Research Atlas shows readable
+# clusters. One arXiv ID per line; '#' starts a comment.
 #
-# Ingest with:
+# Ingest with (already-ingested papers are skipped):
 #   uv run python -m src.adapters.inbound.cli.ingest --file seeds/papers.txt --env-file .env.production
 
-# Retrieval-augmented generation
+# Retrieval-augmented generation & dense retrieval
 2005.11401  # Retrieval-Augmented Generation for Knowledge-Intensive NLP Tasks
 2004.04906  # Dense Passage Retrieval for Open-Domain Question Answering
 2112.04426  # Improving Language Models by Retrieving from Trillions of Tokens (RETRO)
 2208.03299  # Atlas: Few-shot Learning with Retrieval Augmented Language Models
+2002.08909  # REALM: Retrieval-Augmented Language Model Pre-Training
+1911.00172  # Generalization through Memorization: Nearest Neighbor Language Models (kNN-LM)
+2004.12832  # ColBERT: Efficient and Effective Passage Search via Contextualized Late Interaction
+1908.10084  # Sentence-BERT: Sentence Embeddings using Siamese BERT-Networks
+2007.01282  # Leveraging Passage Retrieval with Generative Models for Open Domain QA (Fusion-in-Decoder)
+2104.08663  # BEIR: A Heterogenous Benchmark for Zero-shot Evaluation of IR Models
+2112.09118  # Unsupervised Dense Information Retrieval with Contrastive Learning (Contriever)
+2212.10496  # Precise Zero-Shot Dense Retrieval without Relevance Labels (HyDE)
+2301.12652  # REPLUG: Retrieval-Augmented Black-Box Language Models
+2302.00083  # In-Context Retrieval-Augmented Language Models
+2305.06983  # Active Retrieval Augmented Generation (FLARE)
+2307.03172  # Lost in the Middle: How Language Models Use Long Contexts
+2310.11511  # Self-RAG: Learning to Retrieve, Generate, and Critique through Self-Reflection
+2404.16130  # From Local to Global: A Graph RAG Approach to Query-Focused Summarization
 
-# LLM foundations & scaling
+# LLM pre-training & scaling
 1810.04805  # BERT: Pre-training of Deep Bidirectional Transformers
+1907.11692  # RoBERTa: A Robustly Optimized BERT Pretraining Approach
+1906.08237  # XLNet: Generalized Autoregressive Pretraining for Language Understanding
+2003.10555  # ELECTRA: Pre-training Text Encoders as Discriminators Rather Than Generators
+1910.10683  # Exploring the Limits of Transfer Learning with a Unified Text-to-Text Transformer (T5)
+1909.08053  # Megatron-LM: Training Multi-Billion Parameter Language Models Using Model Parallelism
 2001.08361  # Scaling Laws for Neural Language Models
+2005.14165  # Language Models are Few-Shot Learners (GPT-3)
+2101.00027  # The Pile: An 800GB Dataset of Diverse Text for Language Modeling
 2203.15556  # Training Compute-Optimal Large Language Models (Chinchilla)
-2203.02155  # Training Language Models to Follow Instructions (InstructGPT)
-2201.11903  # Chain-of-Thought Prompting Elicits Reasoning in LLMs
-2106.09685  # LoRA: Low-Rank Adaptation of Large Language Models
+2204.02311  # PaLM: Scaling Language Modeling with Pathways
+2205.01068  # OPT: Open Pre-trained Transformer Language Models
+2302.13971  # LLaMA: Open and Efficient Foundation Language Models
+2304.01373  # Pythia: A Suite for Analyzing Large Language Models Across Training and Scaling
+2307.09288  # Llama 2: Open Foundation and Fine-Tuned Chat Models
+2310.06825  # Mistral 7B
+2206.07682  # Emergent Abilities of Large Language Models
+2304.15004  # Are Emergent Abilities of Large Language Models a Mirage?
+2601.03220  # From Entropy to Epiplexity: Rethinking Information for Computationally Bounded Intelligence
 
-# Mechanistic interpretability & attention analysis
-2211.00593  # Interpretability in the Wild: Indirect Object Identification (IOI)
-2202.05262  # Locating and Editing Factual Associations in GPT (ROME)
-2209.11895  # In-context Learning and Induction Heads
+# Instruction tuning, RLHF & alignment
+1706.03741  # Deep Reinforcement Learning from Human Preferences
+1909.08593  # Fine-Tuning Language Models from Human Preferences
+2009.01325  # Learning to Summarize from Human Feedback
+2109.01652  # Finetuned Language Models Are Zero-Shot Learners (FLAN)
+2110.08207  # Multitask Prompted Training Enables Zero-Shot Task Generalization (T0)
+2112.00861  # A General Language Assistant as a Laboratory for Alignment
+2203.02155  # Training Language Models to Follow Instructions (InstructGPT)
+2204.05862  # Training a Helpful and Harmless Assistant with RLHF
+2210.11416  # Scaling Instruction-Finetuned Language Models (Flan-PaLM)
+2212.10560  # Self-Instruct: Aligning Language Models with Self-Generated Instructions
+2212.08073  # Constitutional AI: Harmlessness from AI Feedback
+2305.18290  # Direct Preference Optimization: Your Language Model is Secretly a Reward Model
+2305.11206  # LIMA: Less Is More for Alignment
+2307.15217  # Open Problems and Fundamental Limitations of RLHF
+
+# Reasoning, prompting & tool use
+2201.11903  # Chain-of-Thought Prompting Elicits Reasoning in LLMs
+2203.11171  # Self-Consistency Improves Chain of Thought Reasoning in Language Models
+2205.11916  # Large Language Models are Zero-Shot Reasoners
+2205.10625  # Least-to-Most Prompting Enables Complex Reasoning in Large Language Models
+2112.00114  # Show Your Work: Scratchpads for Intermediate Computation with Language Models
+2110.14168  # Training Verifiers to Solve Math Word Problems (GSM8K)
+2203.14465  # STaR: Bootstrapping Reasoning With Reasoning
+2202.12837  # Rethinking the Role of Demonstrations: What Makes In-Context Learning Work?
+2210.03629  # ReAct: Synergizing Reasoning and Acting in Language Models
+2211.10435  # PAL: Program-aided Language Models
+2302.04761  # Toolformer: Language Models Can Teach Themselves to Use Tools
+2303.11366  # Reflexion: Language Agents with Verbal Reinforcement Learning
+2305.10601  # Tree of Thoughts: Deliberate Problem Solving with Large Language Models
+2305.20050  # Let's Verify Step by Step
+2501.12948  # DeepSeek-R1: Incentivizing Reasoning Capability in LLMs via Reinforcement Learning
+
+# Efficient fine-tuning, quantization & inference
+1902.00751  # Parameter-Efficient Transfer Learning for NLP (Adapters)
+2101.00190  # Prefix-Tuning: Optimizing Continuous Prompts for Generation
+2104.08691  # The Power of Scale for Parameter-Efficient Prompt Tuning
+2106.09685  # LoRA: Low-Rank Adaptation of Large Language Models
+2205.05638  # Few-Shot Parameter-Efficient Fine-Tuning is Better and Cheaper than In-Context Learning (IA3)
+2305.14314  # QLoRA: Efficient Finetuning of Quantized LLMs
+1910.01108  # DistilBERT, a distilled version of BERT: smaller, faster, cheaper and lighter
+2208.07339  # LLM.int8(): 8-bit Matrix Multiplication for Transformers at Scale
+2210.17323  # GPTQ: Accurate Post-Training Quantization for Generative Pre-trained Transformers
+2211.10438  # SmoothQuant: Accurate and Efficient Post-Training Quantization for LLMs
+2306.00978  # AWQ: Activation-aware Weight Quantization for LLM Compression and Acceleration
+2205.14135  # FlashAttention: Fast and Memory-Efficient Exact Attention with IO-Awareness
+2307.08691  # FlashAttention-2: Faster Attention with Better Parallelism and Work Partitioning
+2309.06180  # Efficient Memory Management for LLM Serving with PagedAttention (vLLM)
+2211.17192  # Fast Inference from Transformers via Speculative Decoding
+
+# Attention analysis & attribution
+1902.10186  # Attention is not Explanation
+1908.04626  # Attention is not not Explanation
 1905.09418  # Analyzing Multi-Head Self-Attention (Voita et al.)
 1906.04341  # What Does BERT Look At? An Analysis of BERT's Attention
+1906.02715  # Visualizing and Measuring the Geometry of BERT
+1905.05950  # BERT Rediscovers the Classical NLP Pipeline
+2002.12327  # A Primer in BERTology: What We Know About How BERT Works
+2005.00928  # Quantifying Attention Flow in Transformers
+1703.01365  # Axiomatic Attribution for Deep Networks (Integrated Gradients)
+2012.09838  # Transformer Interpretability Beyond Attention Visualization
+
+# Mechanistic interpretability & representation geometry
+2012.14913  # Transformer Feed-Forward Layers Are Key-Value Memories
+2104.08696  # Knowledge Neurons in Pretrained Transformers
+2202.05262  # Locating and Editing Factual Associations in GPT (ROME)
+2210.07229  # Mass-Editing Memory in a Transformer (MEMIT)
+2209.11895  # In-context Learning and Induction Heads
+2209.10652  # Toy Models of Superposition
+2210.13382  # Emergent World Representations: Exploring a Sequence Model Trained on a Synthetic Task (Othello-GPT)
+2211.00593  # Interpretability in the Wild: Indirect Object Identification (IOI)
+2301.05217  # Progress Measures for Grokking via Mechanistic Interpretability
+2303.08112  # Eliciting Latent Predictions from Transformers with the Tuned Lens
+2305.00586  # How does GPT-2 compute greater-than?
+2304.14997  # Towards Automated Circuit Discovery for Mechanistic Interpretability (ACDC)
+2309.08600  # Sparse Autoencoders Find Highly Interpretable Features in Language Models
+2311.03658  # The Linear Representation Hypothesis and the Geometry of Large Language Models
+2406.04093  # Scaling and Evaluating Sparse Autoencoders
+2406.11717  # Refusal in Language Models Is Mediated by a Single Direction
+2511.13653  # Weight-sparse Transformers Have Interpretable Circuits
+2602.15029  # Symmetry in Language Statistics Shapes the Geometry of Model Representations
+
+# Attention & transformer architecture variants
+1409.0473   # Neural Machine Translation by Jointly Learning to Align and Translate
+1706.03762  # Attention Is All You Need
+1701.06538  # Outrageously Large Neural Networks: The Sparsely-Gated Mixture-of-Experts Layer
+1901.02860  # Transformer-XL: Attentive Language Models Beyond a Fixed-Length Context
+1904.10509  # Generating Long Sequences with Sparse Transformers
+1909.00015  # Adaptively Sparse Transformers
+1911.02150  # Fast Transformer Decoding: One Write-Head is All You Need (multi-query attention)
+2001.04451  # Reformer: The Efficient Transformer
+2004.05150  # Longformer: The Long-Document Transformer
+2006.04768  # Linformer: Self-Attention with Linear Complexity
+2006.16236  # Transformers are RNNs: Fast Autoregressive Transformers with Linear Attention
+2007.14062  # Big Bird: Transformers for Longer Sequences
+2009.14794  # Rethinking Attention with Performers
+2101.03961  # Switch Transformers: Scaling to Trillion Parameter Models with Simple and Efficient Sparsity
+2104.09864  # RoFormer: Enhanced Transformer with Rotary Position Embedding
+2108.12409  # Train Short, Test Long: Attention with Linear Biases (ALiBi)
+2303.06296  # Stabilizing Transformer Training by Preventing Attention Entropy Collapse
+2305.13245  # GQA: Training Generalized Multi-Query Transformer Models from Multi-Head Checkpoints
+2312.00752  # Mamba: Linear-Time Sequence Modeling with Selective State Spaces
