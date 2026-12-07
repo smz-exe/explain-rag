@@ -93,6 +93,9 @@ class RecordingVectorStore(VectorStorePort):
     async def get_paper_embeddings(self) -> list[tuple[str, list[float]]]:
         return []
 
+    async def get_embedded_paper_ids(self) -> set[str]:
+        return set()
+
 
 @pytest.fixture
 def vector_store() -> RecordingVectorStore:

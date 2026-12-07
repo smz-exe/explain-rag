@@ -285,6 +285,10 @@ class MockVectorStorePort(VectorStorePort):
         paper_ids = set(c.paper_id for c in self.chunks)
         return [(pid, [0.5] * 384) for pid in paper_ids]
 
+    async def get_embedded_paper_ids(self) -> set[str]:
+        """Return the papers get_paper_embeddings() would return."""
+        return {c.paper_id for c in self.chunks}
+
 
 class MockDimensionalityReductionPort(DimensionalityReductionPort):
     """Mock dimensionality reduction adapter for testing."""

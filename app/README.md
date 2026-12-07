@@ -43,8 +43,11 @@ uv run python -m src.adapters.inbound.cli.ingest --search "retrieval augmented g
 uv run python -m src.adapters.inbound.cli.ingest --file seeds/papers.txt --dry-run
 ```
 
-After ingesting into production, refresh the Research Atlas from the admin page
-(recompute coordinates) so the new papers appear in the visualization.
+The Research Atlas picks up new papers by itself: its endpoints compare the papers
+in the database with the cached coordinates (at most every
+`ATLAS_STALENESS_CHECK_INTERVAL_SECONDS`, default 30) and recompute when they differ.
+The next Atlas view after an ingest waits for that recompute. The admin page's
+recompute button is only needed to force a fresh layout.
 
 ## API Documentation
 

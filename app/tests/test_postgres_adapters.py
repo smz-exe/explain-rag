@@ -349,6 +349,50 @@ class TestPostgresVectorStore:
         # Cleanup
         await vector_store.delete_paper(paper_id)
 
+    async def test_get_embedded_paper_ids_names_the_papers_a_recompute_places(
+        self,
+        vector_store: PostgresVectorStore,
+        sample_paper: Paper,
+        sample_chunks: list[Chunk],
+        sample_embeddings: list[list[float]],
+    ):
+        """The Atlas staleness check compares this set with the cached coordinates.
+
+        A paper it named but get_paper_embeddings() skipped would never reach
+        the cache, so the Atlas would look stale and recompute on every check.
+        """
+        await vector_store.add_chunks(sample_paper, sample_chunks, sample_embeddings)
+        embedded = sample_chunks[0].paper_id
+        without_chunks = str(uuid.uuid4())
+        without_embeddings = str(uuid.uuid4())
+
+        conn = await asyncpg.connect(DATABASE_URL)
+        try:
+            for paper_id in (without_chunks, without_embeddings):
+                await conn.execute(
+                    "INSERT INTO papers (id, arxiv_id, title, url, pdf_url) "
+                    "VALUES ($1, $2, 'Not embedded yet', '', '')",
+                    paper_id,
+                    f"test.{uuid.uuid4().hex[:8]}",
+                )
+            await conn.execute(
+                "INSERT INTO chunks (paper_id, content, chunk_index) VALUES ($1, 'text', 0)",
+                without_embeddings,
+            )
+
+            ids = await vector_store.get_embedded_paper_ids()
+
+            assert embedded in ids
+            assert without_chunks not in ids
+            assert without_embeddings not in ids
+            assert ids == {pid for pid, _ in await vector_store.get_paper_embeddings()}
+        finally:
+            await conn.execute(
+                "DELETE FROM papers WHERE id = ANY($1::uuid[])",
+                [embedded, without_chunks, without_embeddings],
+            )
+            await conn.close()
+
 
 class TestQueryServiceAgainstPostgres:
     """QueryService composed with the real vector store adapter.
