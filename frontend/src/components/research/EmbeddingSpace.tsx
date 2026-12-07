@@ -228,6 +228,7 @@ export function EmbeddingSpace({
             <ClusterLabelTracker
               placed={placedLabels}
               elements={labelElements}
+              focusedClusterId={focusedClusterId}
             />
 
             {/* Query point (appears after search) */}
