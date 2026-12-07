@@ -143,6 +143,7 @@ def create_app(
             pool_max_size=settings.database_pool_max,
             command_timeout=settings.database_command_timeout,
             acquire_timeout=settings.database_acquire_timeout,
+            ping_timeout=settings.database_ping_timeout,
         )
 
     if paper_source is None:
@@ -187,6 +188,7 @@ def create_app(
             pool_max_size=settings.database_pool_max,
             command_timeout=settings.database_command_timeout,
             acquire_timeout=settings.database_acquire_timeout,
+            ping_timeout=settings.database_ping_timeout,
         )
 
     if coordinates_storage is None:

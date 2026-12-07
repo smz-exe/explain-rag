@@ -4,11 +4,13 @@ import asyncio
 import json
 import logging
 import uuid
+from contextlib import AbstractAsyncContextManager
 from datetime import UTC, datetime
 
 import asyncpg
 from pgvector.asyncpg import register_vector
 
+from src.adapters.outbound.postgres_liveness import acquire_live_connection
 from src.domain.entities.explanation import ExplanationTrace, FaithfulnessResult
 from src.domain.entities.query import QueryResponse
 from src.domain.ports.query_storage import QueryStoragePort
@@ -35,6 +37,7 @@ class PostgresQueryStorage(QueryStoragePort):
         pool_max_size: int = 10,
         command_timeout: float = 30.0,
         acquire_timeout: float = 10.0,
+        ping_timeout: float = 2.0,
     ):
         """Initialize the PostgreSQL query storage.
 
@@ -44,12 +47,15 @@ class PostgresQueryStorage(QueryStoragePort):
             pool_max_size: Maximum connection pool size.
             command_timeout: Max seconds a single statement may run.
             acquire_timeout: Max seconds to wait for a free connection.
+            ping_timeout: Max seconds a checked-out connection may take to
+                answer a liveness ping before it is replaced.
         """
         self._database_url = database_url
         self._pool_min_size = pool_min_size
         self._pool_max_size = pool_max_size
         self._command_timeout = command_timeout
         self._acquire_timeout = acquire_timeout
+        self._ping_timeout = ping_timeout
         self._pool: asyncpg.Pool | None = None
         self._pool_lock = asyncio.Lock()
 
@@ -77,6 +83,12 @@ class PostgresQueryStorage(QueryStoragePort):
                 )
                 logger.info("PostgreSQL query storage pool created")
         return self._pool
+
+    def _checkout(self, pool: asyncpg.Pool) -> AbstractAsyncContextManager[asyncpg.Connection]:
+        """Check out a connection that has just answered a liveness ping."""
+        return acquire_live_connection(
+            pool, ping_timeout=self._ping_timeout, acquire_timeout=self._acquire_timeout
+        )
 
     async def _init_connection(self, conn: asyncpg.Connection) -> None:
         """Initialize a connection with pgvector support."""
@@ -117,7 +129,7 @@ class PostgresQueryStorage(QueryStoragePort):
         faithfulness_details_json = payload["faithfulness_details"]
         timing_json = payload["timing"]
 
-        async with pool.acquire() as conn:
+        async with self._checkout(pool) as conn:
             await conn.execute(
                 """
                 INSERT INTO queries (
@@ -154,7 +166,7 @@ class PostgresQueryStorage(QueryStoragePort):
         pool = await self._get_pool()
         payload = self._serialize(response)
 
-        async with pool.acquire() as conn:
+        async with self._checkout(pool) as conn:
             updated_id = await conn.fetchval(
                 """
                 UPDATE queries SET
@@ -187,7 +199,7 @@ class PostgresQueryStorage(QueryStoragePort):
 
         pool = await self._get_pool()
 
-        async with pool.acquire() as conn:
+        async with self._checkout(pool) as conn:
             row = await conn.fetchrow(
                 """
                 SELECT
@@ -234,7 +246,7 @@ class PostgresQueryStorage(QueryStoragePort):
         """List recent queries with summary information."""
         pool = await self._get_pool()
 
-        async with pool.acquire() as conn:
+        async with self._checkout(pool) as conn:
             rows = await conn.fetch(
                 """
                 SELECT id, question, answer, created_at
@@ -264,7 +276,7 @@ class PostgresQueryStorage(QueryStoragePort):
         """
         pool = await self._get_pool()
 
-        async with pool.acquire() as conn:
+        async with self._checkout(pool) as conn:
             if status == "completed":
                 rows = await conn.fetch(
                     "SELECT id FROM queries WHERE faithfulness_details ? 'score'"
@@ -288,7 +300,7 @@ class PostgresQueryStorage(QueryStoragePort):
 
         pool = await self._get_pool()
 
-        async with pool.acquire() as conn:
+        async with self._checkout(pool) as conn:
             result = await conn.execute(
                 "DELETE FROM queries WHERE id = $1",
                 query_id,
@@ -304,7 +316,7 @@ class PostgresQueryStorage(QueryStoragePort):
         """Get the total number of stored queries."""
         pool = await self._get_pool()
 
-        async with pool.acquire() as conn:
+        async with self._checkout(pool) as conn:
             count = await conn.fetchval("SELECT COUNT(*) FROM queries")
 
         return count or 0
