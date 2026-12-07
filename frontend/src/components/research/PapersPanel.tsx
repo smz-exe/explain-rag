@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useMemo } from "react";
+import { useId, useState, useMemo, type FocusEvent } from "react";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import {
@@ -8,7 +8,12 @@ import {
   CollapsibleContent,
   CollapsibleTrigger,
 } from "@/components/ui/collapsible";
-import { getClusterColor } from "@/lib/design-tokens";
+import {
+  clusterNumber,
+  representativePaper,
+  type ClusterFocusHandler,
+  type ClusterFocusSource,
+} from "@/lib/clusters";
 import { ErrorDisplay } from "@/components/ErrorDisplay";
 
 export interface Paper {
@@ -35,6 +40,10 @@ interface PapersPanelProps {
   onPaperSelect?: (paperId: string) => void;
   /** Callback when "Ask about this paper" is clicked */
   onAskAboutPaper?: (paper: Paper) => void;
+  /** Cluster the pointer or keyboard is on, here or in the 3D view (-1: unclustered) */
+  focusedClusterId?: number | null;
+  /** Called when the pointer or keyboard enters (id) or leaves (null) a cluster */
+  onClusterFocus?: ClusterFocusHandler;
   /** Loading state */
   isLoading?: boolean;
   /** Set when papers or clusters failed to load */
@@ -54,6 +63,8 @@ export function PapersPanel({
   selectedPaperId,
   onPaperSelect,
   onAskAboutPaper,
+  focusedClusterId,
+  onClusterFocus,
   isLoading,
   error,
   onRetry,
@@ -153,97 +164,183 @@ export function PapersPanel({
         {clusters.map((cluster) => {
           const clusterPapers = papersByCluster.get(cluster.id) ?? [];
           if (clusterPapers.length === 0) return null;
-
           const isExpanded = expandedClusters.has(cluster.id);
-          const clusterColor = getClusterColor(cluster.id);
 
           return (
-            <Collapsible
+            <ClusterSection
               key={cluster.id}
-              open={isExpanded}
-              onOpenChange={() => toggleCluster(cluster.id)}
-            >
-              <CollapsibleTrigger asChild>
-                <button
-                  className="hover:bg-atlas-background flex w-full items-center gap-2 rounded px-2 py-1.5 text-left transition-colors"
-                  type="button"
-                  aria-expanded={isExpanded}
-                  aria-label={`${isExpanded ? "Collapse" : "Expand"} cluster: ${cluster.label}`}
-                >
-                  <span
-                    className="h-2.5 w-2.5 rounded-full"
-                    style={{ backgroundColor: clusterColor }}
-                    aria-hidden="true"
-                  />
-                  <span className="text-atlas-text-primary flex-1 truncate text-sm font-medium">
-                    {cluster.label}
-                  </span>
-                  <span className="text-atlas-text-secondary text-xs">
-                    {clusterPapers.length}
-                  </span>
-                  <ChevronIcon isOpen={isExpanded} />
-                </button>
-              </CollapsibleTrigger>
-              <CollapsibleContent>
-                <div className="space-y-0.5 py-1 pl-5">
-                  {clusterPapers.map((paper) => (
-                    <PaperItem
-                      key={paper.paper_id}
-                      paper={paper}
-                      isSelected={selectedPaperId === paper.paper_id}
-                      onSelect={onPaperSelect}
-                      onAsk={onAskAboutPaper}
-                    />
-                  ))}
-                </div>
-              </CollapsibleContent>
-            </Collapsible>
+              marker={clusterNumber(cluster.id)}
+              title={cluster.label}
+              // A lone paper is listed right below; naming it twice says nothing
+              example={
+                clusterPapers.length > 1
+                  ? representativePaper(clusterPapers)?.title
+                  : undefined
+              }
+              ariaLabel={`${isExpanded ? "Collapse" : "Expand"} cluster: ${cluster.label}`}
+              papers={clusterPapers}
+              isExpanded={isExpanded}
+              onToggle={() => toggleCluster(cluster.id)}
+              isFocused={focusedClusterId === cluster.id}
+              onFocusChange={(focused, source) =>
+                onClusterFocus?.(focused ? cluster.id : null, source)
+              }
+              selectedPaperId={selectedPaperId}
+              onPaperSelect={onPaperSelect}
+              onAskAboutPaper={onAskAboutPaper}
+            />
           );
         })}
 
-        {/* Unclustered papers */}
         {unclusteredPapers.length > 0 && (
-          <Collapsible
-            open={expandedClusters.has(-1)}
-            onOpenChange={() => toggleCluster(-1)}
-          >
-            <CollapsibleTrigger asChild>
-              <button
-                className="hover:bg-atlas-background flex w-full items-center gap-2 rounded px-2 py-1.5 text-left transition-colors"
-                type="button"
-                aria-expanded={expandedClusters.has(-1)}
-                aria-label={`${expandedClusters.has(-1) ? "Collapse" : "Expand"} unclustered papers`}
-              >
-                <span
-                  className="h-2.5 w-2.5 rounded-full"
-                  style={{ backgroundColor: getClusterColor(-1) }}
-                  aria-hidden="true"
-                />
-                <span className="text-atlas-text-secondary flex-1 truncate text-sm">
-                  Unclustered
-                </span>
-                <span className="text-atlas-text-secondary text-xs">
-                  {unclusteredPapers.length}
-                </span>
-                <ChevronIcon isOpen={expandedClusters.has(-1)} />
-              </button>
-            </CollapsibleTrigger>
-            <CollapsibleContent>
-              <div className="space-y-0.5 py-1 pl-5">
-                {unclusteredPapers.map((paper) => (
-                  <PaperItem
-                    key={paper.paper_id}
-                    paper={paper}
-                    isSelected={selectedPaperId === paper.paper_id}
-                    onSelect={onPaperSelect}
-                    onAsk={onAskAboutPaper}
-                  />
-                ))}
-              </div>
-            </CollapsibleContent>
-          </Collapsible>
+          <ClusterSection
+            marker="··"
+            title="Unclustered"
+            isMuted
+            ariaLabel={`${expandedClusters.has(-1) ? "Collapse" : "Expand"} unclustered papers`}
+            papers={unclusteredPapers}
+            isExpanded={expandedClusters.has(-1)}
+            onToggle={() => toggleCluster(-1)}
+            isFocused={focusedClusterId === -1}
+            onFocusChange={(focused, source) =>
+              onClusterFocus?.(focused ? -1 : null, source)
+            }
+            selectedPaperId={selectedPaperId}
+            onPaperSelect={onPaperSelect}
+            onAskAboutPaper={onAskAboutPaper}
+          />
         )}
       </div>
+    </div>
+  );
+}
+
+interface ClusterSectionProps {
+  /** Two-digit number shared with the 3D view's label */
+  marker: string;
+  title: string;
+  /** Title of a paper near the cluster's centre, shown as an example */
+  example?: string;
+  /** Grey out the title, for the unclustered group */
+  isMuted?: boolean;
+  ariaLabel: string;
+  papers: Paper[];
+  isExpanded: boolean;
+  onToggle: () => void;
+  isFocused: boolean;
+  onFocusChange: (focused: boolean, source: ClusterFocusSource) => void;
+  selectedPaperId?: string;
+  onPaperSelect?: (paperId: string) => void;
+  onAskAboutPaper?: (paper: Paper) => void;
+}
+
+/**
+ * One collapsible group of papers. Pointer or keyboard focus anywhere in it,
+ * header or papers, focuses the cluster in the 3D view.
+ */
+function ClusterSection({
+  marker,
+  title,
+  example,
+  isMuted,
+  ariaLabel,
+  papers,
+  isExpanded,
+  onToggle,
+  isFocused,
+  onFocusChange,
+  selectedPaperId,
+  onPaperSelect,
+  onAskAboutPaper,
+}: ClusterSectionProps) {
+  const exampleId = useId();
+
+  // A click also focuses the header, but only focus the user can see (from
+  // the keyboard) should keep the cluster focused once the pointer leaves
+  const handleFocus = (e: FocusEvent<HTMLDivElement>) => {
+    if (e.target instanceof Element && e.target.matches(":focus-visible")) {
+      onFocusChange(true, "keyboard");
+    }
+  };
+
+  // Moving focus between elements inside the section is not leaving it
+  const handleBlur = (e: FocusEvent<HTMLDivElement>) => {
+    if (!e.currentTarget.contains(e.relatedTarget)) {
+      onFocusChange(false, "keyboard");
+    }
+  };
+
+  return (
+    <div
+      // Pointer events, like the 3D labels: pointer and mouse events fire in
+      // separate passes, so mixing them can apply a leave after an enter
+      onPointerEnter={() => onFocusChange(true, "pointer")}
+      onPointerLeave={() => onFocusChange(false, "pointer")}
+      onFocus={handleFocus}
+      onBlur={handleBlur}
+    >
+      <Collapsible open={isExpanded} onOpenChange={onToggle}>
+        <CollapsibleTrigger asChild>
+          <button
+            className={cn(
+              "hover:bg-atlas-background flex w-full items-start gap-2 rounded px-2 py-1.5 text-left transition-colors",
+              isFocused && "bg-atlas-background"
+            )}
+            type="button"
+            aria-expanded={isExpanded}
+            aria-label={ariaLabel}
+            aria-describedby={example ? exampleId : undefined}
+            data-cluster-header={marker}
+            data-focused={isFocused || undefined}
+          >
+            <span
+              className="text-atlas-text-secondary w-5 shrink-0 pt-px font-mono text-xs tabular-nums"
+              aria-hidden="true"
+            >
+              {marker}
+            </span>
+            <span className="min-w-0 flex-1">
+              <span
+                className={cn(
+                  "block truncate text-sm",
+                  isMuted
+                    ? "text-atlas-text-secondary"
+                    : "text-atlas-text-primary font-medium"
+                )}
+                title={title}
+              >
+                {title}
+              </span>
+              {example && (
+                <span
+                  id={exampleId}
+                  className="text-atlas-text-secondary block truncate text-xs"
+                  title={example}
+                >
+                  e.g. {example}
+                </span>
+              )}
+            </span>
+            <span className="text-atlas-text-secondary pt-0.5 text-xs">
+              {papers.length}
+            </span>
+            <ChevronIcon isOpen={isExpanded} />
+          </button>
+        </CollapsibleTrigger>
+        <CollapsibleContent>
+          <div className="space-y-0.5 py-1 pl-7">
+            {papers.map((paper) => (
+              <PaperItem
+                key={paper.paper_id}
+                paper={paper}
+                isSelected={selectedPaperId === paper.paper_id}
+                onSelect={onPaperSelect}
+                onAsk={onAskAboutPaper}
+              />
+            ))}
+          </div>
+        </CollapsibleContent>
+      </Collapsible>
     </div>
   );
 }
@@ -310,7 +407,7 @@ function ChevronIcon({ isOpen }: { isOpen: boolean }) {
   return (
     <svg
       className={cn(
-        "text-atlas-text-secondary h-4 w-4 transition-transform",
+        "text-atlas-text-secondary mt-0.5 h-4 w-4 shrink-0 transition-transform",
         isOpen && "rotate-90"
       )}
       fill="none"

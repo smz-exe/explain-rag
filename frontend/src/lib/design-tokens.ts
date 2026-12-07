@@ -106,13 +106,6 @@ export function getClusterAppearance(clusterId: number): ClusterAppearance {
 }
 
 /**
- * Get cluster color by index (for 2D UI elements like sidebar dots)
- */
-export function getClusterColor(clusterId: number): string {
-  return getClusterAppearance(clusterId).color;
-}
-
-/**
  * Convert hex color to Three.js compatible number
  * @example hexToThreeColor("#FF0000") // returns 0xFF0000
  */
@@ -143,6 +136,14 @@ export const visualization = {
   connectionLine: {
     color: colors.textSecondary,
     opacity: 0.4,
+  },
+
+  /** Focusing one cluster fades the rest instead of adding colours */
+  focus: {
+    /** Opacity of papers outside the focused cluster */
+    dimmedOpacity: 0.12,
+    /** Share of the remaining opacity change applied per frame */
+    fadeRate: 0.15,
   },
 
   /** Camera defaults */

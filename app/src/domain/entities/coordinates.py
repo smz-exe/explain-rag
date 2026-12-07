@@ -20,5 +20,5 @@ class Cluster(BaseModel):
     """Semantic cluster of papers."""
 
     id: int = Field(description="Cluster identifier")
-    label: str = Field(description="Auto-generated cluster label from paper titles")
+    label: str = Field(description="Terms that set the cluster apart, from titles and abstracts")
     paper_ids: list[str] = Field(description="List of paper IDs in this cluster")

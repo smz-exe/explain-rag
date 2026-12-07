@@ -140,7 +140,7 @@ def create_admin_router(coordinates_service: CoordinatesService) -> APIRouter:
         1. Retrieves all paper embeddings from the vector store
         2. Runs UMAP dimensionality reduction to project to 3D
         3. Runs HDBSCAN clustering to group similar papers
-        4. Generates cluster labels from paper titles
+        4. Names each cluster from its papers' titles and abstracts
 
         The results are cached in memory and in storage. The Atlas also
         recomputes itself when the papers change, so this is only needed to

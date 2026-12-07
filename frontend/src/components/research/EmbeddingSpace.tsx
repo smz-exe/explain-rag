@@ -1,6 +1,6 @@
 "use client";
 
-import { Suspense, Component, type ReactNode } from "react";
+import { Suspense, Component, useRef, type ReactNode } from "react";
 import { Canvas } from "@react-three/fiber";
 import { OrbitControls, PerspectiveCamera } from "@react-three/drei";
 import { cn } from "@/lib/utils";
@@ -8,7 +8,16 @@ import { colors, visualization } from "@/lib/design-tokens";
 import { PaperPoints } from "./PaperPoints";
 import { QueryPoint } from "./QueryPoint";
 import { ConnectionLines } from "./ConnectionLines";
-import type { Paper } from "./PapersPanel";
+import {
+  ClusterLabelOverlay,
+  ClusterLabelTracker,
+  useClusterLabelPlacement,
+} from "./ClusterLabels";
+import type { Cluster, Paper } from "./PapersPanel";
+import type { ClusterFocusHandler } from "@/lib/clusters";
+
+/** Stable default, so label placement is not recomputed every render */
+const NO_CLUSTERS: Cluster[] = [];
 
 /**
  * Error boundary for Three.js Canvas.
@@ -85,6 +94,12 @@ export interface QueryCoords {
 
 interface EmbeddingSpaceProps {
   papers: Paper[];
+  /** Clusters to name in the view */
+  clusters?: Cluster[];
+  /** Cluster to bring forward while the others fade (-1: unclustered) */
+  focusedClusterId?: number | null;
+  /** Called when the pointer enters (id) or leaves (null) a cluster label */
+  onClusterFocus?: ClusterFocusHandler;
   /** Currently selected paper ID (from sidebar click) */
   selectedPaperId?: string;
   /** Query coordinates after search */
@@ -107,6 +122,9 @@ interface EmbeddingSpaceProps {
  */
 export function EmbeddingSpace({
   papers,
+  clusters = NO_CLUSTERS,
+  focusedClusterId = null,
+  onClusterFocus,
   selectedPaperId,
   queryCoords,
   isLoading,
@@ -115,6 +133,9 @@ export function EmbeddingSpace({
   onPaperHover,
   className,
 }: EmbeddingSpaceProps) {
+  const labelElements = useRef(new Map<number, HTMLDivElement>());
+  const placedLabels = useClusterLabelPlacement(clusters, papers);
+
   // Loading state
   if (isLoading) {
     return (
@@ -162,7 +183,7 @@ export function EmbeddingSpace({
   }
 
   return (
-    <div className={cn("h-full w-full", className)}>
+    <div className={cn("relative h-full w-full", className)}>
       <CanvasErrorBoundary>
         <Canvas>
           <Suspense fallback={null}>
@@ -198,8 +219,15 @@ export function EmbeddingSpace({
               papers={papers}
               selectedPaperId={selectedPaperId}
               highlightedPaperIds={queryCoords?.retrievedPaperIds}
+              focusedClusterId={focusedClusterId}
               onPaperClick={onPaperClick}
               onPaperHover={onPaperHover}
+            />
+
+            {/* Keeps the cluster labels over their clusters as the view moves */}
+            <ClusterLabelTracker
+              placed={placedLabels}
+              elements={labelElements}
             />
 
             {/* Query point (appears after search) */}
@@ -216,6 +244,14 @@ export function EmbeddingSpace({
           </Suspense>
         </Canvas>
       </CanvasErrorBoundary>
+
+      {/* Cluster numbers and names, matching the papers list */}
+      <ClusterLabelOverlay
+        placed={placedLabels}
+        elements={labelElements}
+        focusedClusterId={focusedClusterId}
+        onClusterFocus={onClusterFocus}
+      />
 
       {/* Controls hint */}
       <div className="text-atlas-text-secondary pointer-events-none absolute bottom-4 left-4 text-xs opacity-50">
