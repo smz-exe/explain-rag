@@ -48,31 +48,62 @@ export function useClusterLabelPlacement(
 interface ClusterLabelTrackerProps {
   placed: PlacedClusterLabel[];
   elements: LabelElements;
+  /** Cluster being focused; its label is drawn over all the others */
+  focusedClusterId?: number | null;
+}
+
+/**
+ * Stacking level of label `index` among labels at the given depths (smaller
+ * is nearer): 1 for the farthest up to `depths.length` for the nearest.
+ */
+function depthLevel(depths: Float64Array, index: number): number {
+  let level = 1;
+  for (const depth of depths) {
+    if (depth > depths[index]) level += 1;
+  }
+  return level;
 }
 
 /**
  * Inside the canvas: projects each anchor through the camera and moves its
- * label there, hiding labels whose anchor is behind the camera.
+ * label there, hiding labels whose anchor is behind the camera. Labels are
+ * DOM over the canvas, so the depth buffer cannot order them: each frame,
+ * nearer labels are stacked over farther ones, as the clusters are.
  */
 export function ClusterLabelTracker({
   placed,
   elements,
+  focusedClusterId = null,
 }: ClusterLabelTrackerProps) {
   const camera = useThree((state) => state.camera);
   const size = useThree((state) => state.size);
   // Reused every frame to avoid allocating in the render loop
   const projected = useMemo(() => new THREE.Vector3(), []);
+  const depths = useMemo(() => new Float64Array(placed.length), [placed]);
 
   useFrame(() => {
-    for (const { cluster, anchor } of placed) {
-      const element = elements.current?.get(cluster.id);
-      if (!element) continue;
+    placed.forEach(({ cluster, anchor }, index) => {
       projected.set(anchor[0], anchor[1], anchor[2]).project(camera);
+      // Normalised device depth: larger is farther along the view direction,
+      // the order the depth buffer gives the spheres themselves
+      depths[index] = projected.z;
+      const element = elements.current?.get(cluster.id);
+      if (!element) return;
       const x = ((projected.x + 1) / 2) * size.width;
       const y = ((1 - projected.y) / 2) * size.height;
       element.style.transform = `translate(${x}px, ${y}px) translate(-50%, -50%)`;
       element.style.visibility = projected.z < 1 ? "visible" : "hidden";
-    }
+    });
+
+    placed.forEach(({ cluster }, index) => {
+      const element = elements.current?.get(cluster.id);
+      if (!element) return;
+      const level =
+        cluster.id === focusedClusterId
+          ? placed.length + 1
+          : depthLevel(depths, index);
+      element.style.zIndex = String(level);
+    });
   });
 
   return null;
@@ -98,9 +129,10 @@ export function ClusterLabelOverlay({
   onClusterFocus,
 }: ClusterLabelOverlayProps) {
   return (
-    // The list carries the same names for assistive technology
+    // The list carries the same names for assistive technology. `isolate`
+    // keeps the labels' per-frame stacking levels inside this overlay.
     <div
-      className="pointer-events-none absolute inset-0 overflow-hidden"
+      className="pointer-events-none absolute inset-0 isolate overflow-hidden"
       aria-hidden="true"
     >
       {placed.map(({ cluster }) => {
@@ -121,8 +153,8 @@ export function ClusterLabelOverlay({
             // Hidden until the tracker has placed it, so it never flashes at 0,0
             style={{ visibility: "hidden" }}
             className={cn(
+              // Stacking order is set per frame by the tracker, focus included
               "border-atlas-border bg-atlas-surface/90 pointer-events-auto absolute top-0 left-0 flex cursor-default items-baseline gap-1.5 rounded-sm border px-1.5 py-0.5 text-[11px] leading-none whitespace-nowrap transition-opacity duration-200 select-none",
-              isFocused && "z-10",
               isMuted ? "opacity-30" : "opacity-100"
             )}
           >
