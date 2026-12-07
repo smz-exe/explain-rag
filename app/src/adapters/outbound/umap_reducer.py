@@ -68,6 +68,10 @@ class UMAPReducer(DimensionalityReductionPort):
             min_dist=self._min_dist,
             metric=self._metric,
             random_state=self._random_state,
+            # umap-learn 0.6 keeps the 0.5 layout pipeline only while this is
+            # unset, and plans to flip the default; pin it so stored atlas
+            # coordinates and fresh recomputes stay comparable
+            compatibility_layout=True,
         )
 
         embeddings_array = np.array(embeddings)

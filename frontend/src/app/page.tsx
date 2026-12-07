@@ -22,7 +22,13 @@ export default function Home() {
   const queryInputRef = useRef<QueryInputHandle>(null);
 
   // Fetch embedding space data (papers with coordinates + clusters)
-  const { papers, clusters, isLoading: isLoadingSpace } = useEmbeddingSpace();
+  const {
+    papers,
+    clusters,
+    isLoading: isLoadingSpace,
+    error: spaceError,
+    refetch: refetchSpace,
+  } = useEmbeddingSpace();
 
   const queryMutation = useQueryQueryPost({
     mutation: {
@@ -116,6 +122,8 @@ export default function Home() {
           papers={papers}
           clusters={clusters}
           isLoading={isLoadingSpace}
+          error={spaceError}
+          onRetry={refetchSpace}
           selectedPaperId={selectedPaperId}
           onPaperSelect={(paperId) => {
             setSelectedPaperId(paperId);
@@ -156,6 +164,7 @@ export default function Home() {
           selectedPaperId={selectedPaperId}
           queryCoords={queryCoords}
           isLoading={isLoadingSpace}
+          error={spaceError}
           onPaperClick={(paperId) => {
             setSelectedPaperId(paperId);
           }}

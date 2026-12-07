@@ -1,11 +1,9 @@
 import logging
 import os
-import traceback
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI, Request
+from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse
 
 from src.adapters.inbound.http import (
     auth,
@@ -20,6 +18,7 @@ from src.adapters.inbound.http import (
 from src.adapters.inbound.http.middleware import (
     BodySizeLimitMiddleware,
     SecurityHeadersMiddleware,
+    UnhandledErrorMiddleware,
 )
 from src.adapters.inbound.http.rate_limit import create_rate_limiter
 from src.adapters.outbound.anthropic_evaluator import AnthropicEvaluator
@@ -311,8 +310,12 @@ def create_app(
     # application instances (notably in tests) do not share counters
     app.state.rate_limiter = create_rate_limiter()
 
-    # HTTP hardening (added before CORS so CORS stays outermost and error
-    # responses from these layers still receive CORS headers)
+    # Middleware added later wraps the earlier ones. The error layer goes in
+    # first so its 500s pass back out through the security headers and CORS;
+    # CORS goes in last so every response, including errors, carries it.
+    app.add_middleware(
+        UnhandledErrorMiddleware, expose_details=settings.environment != "production"
+    )
     app.add_middleware(BodySizeLimitMiddleware, max_bytes=settings.max_request_body_bytes)
     app.add_middleware(SecurityHeadersMiddleware, enable_hsts=settings.environment == "production")
 
@@ -324,35 +327,6 @@ def create_app(
         allow_methods=["*"],
         allow_headers=["*"],
     )
-
-    # Global exception handler for unhandled errors
-    @app.exception_handler(Exception)
-    async def global_exception_handler(request: Request, exc: Exception):
-        """Handle unhandled exceptions with a structured error response.
-
-        In production, error details are sanitized to prevent information leakage.
-        Full exception details are always logged server-side.
-        """
-        logger.error(
-            f"Unhandled exception: {exc}\n"
-            f"Path: {request.url.path}\n"
-            f"Traceback: {traceback.format_exc()}"
-        )
-
-        # In production, don't expose exception details to clients
-        if settings.environment == "production":
-            message = "An unexpected error occurred. Please try again later."
-        else:
-            message = str(exc)
-
-        return JSONResponse(
-            status_code=500,
-            content={
-                "error": "internal_error",
-                "message": message,
-                "path": request.url.path,
-            },
-        )
 
     # Mount routers
     app.include_router(auth.create_router(user_storage, settings))
