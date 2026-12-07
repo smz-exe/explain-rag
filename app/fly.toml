@@ -22,6 +22,12 @@ RERANKER_MODEL = 'Xenova/ms-marco-MiniLM-L-6-v2'
 # First deploy: models download to volume. After cached, set to 'true' for strict offline mode
 HF_OFFLINE_MODE = 'false'
 PRELOAD_MODELS = 'true'
+# The volume is the only disk that outlives a restart or deploy. The Atlas
+# cache lives on it so a new process shows the last Atlas at once, and numba's
+# JIT cache so a boot does not recompile UMAP (13.8 s to import cold, 1.2 s
+# warm, on a laptop).
+SQLITE_DB_PATH = '/app/models/atlas.db'
+NUMBA_CACHE_DIR = '/app/models/numba-cache'
 
 [http_service]
 internal_port = 8000
