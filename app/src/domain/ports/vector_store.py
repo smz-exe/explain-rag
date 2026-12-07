@@ -64,6 +64,21 @@ class VectorStorePort(ABC):
         ...
 
     @abstractmethod
+    async def update_paper_metadata(self, paper: StoredPaper) -> bool:
+        """Overwrite a stored paper's authors, abstract, url and pdf_url.
+
+        Keyed on paper.paper_id. The title, the chunks and their embeddings
+        are left as they are, so stored citations and retrieval do not change.
+
+        Args:
+            paper: The stored paper, carrying the values to write.
+
+        Returns:
+            True if the paper was updated, False if no such paper exists.
+        """
+        ...
+
+    @abstractmethod
     async def delete_paper(self, paper_id: str) -> int | None:
         """Delete a paper and its chunks.
 

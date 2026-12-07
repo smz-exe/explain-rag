@@ -49,6 +49,25 @@ in the database with the cached coordinates (at most every
 The next Atlas view after an ingest waits for that recompute. The admin page's
 recompute button is only needed to force a fresh layout.
 
+### Backfilling paper metadata
+
+Papers ingested before 2026-08-26 were stored without authors, abstract or
+links. This command fetches each such paper from arXiv and fills only the empty
+fields, leaving chunks and embeddings untouched. Papers that already have every
+field are skipped, so it is safe to repeat.
+
+```bash
+# Show what would be filled, without writing anything
+uv run python -m src.adapters.inbound.cli.backfill_metadata --env-file .env.production --dry-run
+
+# Fill the missing fields in production
+uv run python -m src.adapters.inbound.cli.backfill_metadata --env-file .env.production
+```
+
+The Atlas names its clusters from the abstracts, but a metadata change does not
+change the set of papers, so the running API keeps its current names until the
+admin page's recompute button is pressed or the API restarts (a deploy does this).
+
 ## API Documentation
 
 Once running, visit http://localhost:8000/docs for the OpenAPI documentation.

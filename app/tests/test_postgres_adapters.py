@@ -11,7 +11,7 @@ from src.adapters.outbound.postgres_vector_store import PostgresVectorStore
 from src.application.query_service import QueryService
 from src.domain.entities.chunk import Chunk
 from src.domain.entities.explanation import ExplanationTrace, FaithfulnessResult
-from src.domain.entities.paper import Paper
+from src.domain.entities.paper import Paper, StoredPaper
 from src.domain.entities.query import Citation, QueryRequest, QueryResponse, RetrievedChunk
 
 # Skip tests if DATABASE_URL is not set (e.g., in CI without Supabase)
@@ -144,6 +144,61 @@ class TestPostgresVectorStore:
             assert stored[0].pdf_url == paper.pdf_url
         finally:
             await vector_store.delete_paper(paper.id)
+
+    async def test_update_paper_metadata_rewrites_only_the_descriptive_fields(
+        self,
+        vector_store: PostgresVectorStore,
+        sample_paper_and_chunks,
+        sample_embeddings: list[list[float]],
+    ):
+        """A backfill writes authors, abstract and links, and nothing else.
+
+        The title and the chunks stay as they are: chunk ids are what stored
+        queries cite, and the embeddings decide retrieval.
+        """
+        paper, chunks = sample_paper_and_chunks
+        await vector_store.add_chunks(paper, chunks, sample_embeddings)
+
+        try:
+            (stored,) = [
+                p for p in await vector_store.list_papers() if p.arxiv_id == paper.arxiv_id
+            ]
+            before = await vector_store.search([0.15] * 384, top_k=10, paper_ids=[stored.paper_id])
+            repaired = stored.model_copy(
+                update={
+                    "title": "A title the backfill must not write",
+                    "authors": ["New Author"],
+                    "abstract": "A new abstract.\x00",
+                    "url": "https://arxiv.org/abs/new",
+                    "pdf_url": "https://arxiv.org/pdf/new",
+                }
+            )
+
+            assert await vector_store.update_paper_metadata(repaired) is True
+
+            (after,) = [p for p in await vector_store.list_papers() if p.arxiv_id == paper.arxiv_id]
+            assert after.title == paper.title
+            assert after.authors == ["New Author"]
+            assert after.abstract == "A new abstract."
+            assert after.url == "https://arxiv.org/abs/new"
+            assert after.pdf_url == "https://arxiv.org/pdf/new"
+            assert after.chunk_count == stored.chunk_count
+            chunks_after = await vector_store.search(
+                [0.15] * 384, top_k=10, paper_ids=[stored.paper_id]
+            )
+            assert [(c.id, s) for c, s in chunks_after] == [(c.id, s) for c, s in before]
+        finally:
+            await vector_store.delete_paper(paper.id)
+
+    async def test_update_paper_metadata_reports_an_unknown_paper(
+        self, vector_store: PostgresVectorStore
+    ):
+        """No row to update is False, whether the id is unknown or malformed."""
+        unknown = StoredPaper(paper_id=str(uuid.uuid4()), arxiv_id="0000.00000")
+        malformed = unknown.model_copy(update={"paper_id": "not-a-uuid"})
+
+        assert await vector_store.update_paper_metadata(unknown) is False
+        assert await vector_store.update_paper_metadata(malformed) is False
 
     async def test_reingesting_same_arxiv_id_does_not_crash(
         self,

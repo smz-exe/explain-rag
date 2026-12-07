@@ -330,6 +330,30 @@ class PostgresVectorStore(VectorStorePort):
             for row in rows
         ]
 
+    async def update_paper_metadata(self, paper: StoredPaper) -> bool:
+        """Overwrite a paper's authors, abstract and links; title and chunks stay."""
+        if not _valid_uuids([paper.paper_id]):
+            return False
+
+        pool = await self._get_pool()
+
+        async with self._checkout(pool) as conn:
+            updated_id = await conn.fetchval(
+                """
+                UPDATE papers
+                SET authors = $2, abstract = $3, url = $4, pdf_url = $5
+                WHERE id = $1
+                RETURNING id
+                """,
+                paper.paper_id,
+                [_sanitize_text(a) for a in paper.authors],
+                _sanitize_text(paper.abstract),
+                _sanitize_text(paper.url),
+                _sanitize_text(paper.pdf_url),
+            )
+
+        return updated_id is not None
+
     async def delete_paper(self, paper_id: str) -> int | None:
         """Delete a paper and its chunks, reporting whether it existed."""
         if not _valid_uuids([paper_id]):

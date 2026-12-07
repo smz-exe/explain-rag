@@ -87,6 +87,9 @@ class RecordingVectorStore(VectorStorePort):
     async def list_papers(self) -> list[StoredPaper]:
         return []
 
+    async def update_paper_metadata(self, paper: StoredPaper) -> bool:
+        return False
+
     async def delete_paper(self, paper_id: str) -> int | None:
         return None
 

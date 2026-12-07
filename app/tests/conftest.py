@@ -210,6 +210,7 @@ class MockVectorStorePort(VectorStorePort):
         self.chunks = chunks or []
         self.added_papers: list[Paper] = []
         self.added_chunks: list[Chunk] = []
+        self.metadata_updates: list[StoredPaper] = []
 
     async def add_chunks(
         self, paper: Paper, chunks: list[Chunk], embeddings: list[list[float]]
@@ -269,6 +270,12 @@ class MockVectorStorePort(VectorStorePort):
             )
             for paper_id, chunks in by_paper.items()
         ]
+
+    async def update_paper_metadata(self, paper: StoredPaper) -> bool:
+        """Record the write; True when the paper is one this store holds."""
+        self.metadata_updates.append(paper)
+        known = {c.paper_id for c in self.chunks} | {p.id for p in self.added_papers}
+        return paper.paper_id in known
 
     async def delete_paper(self, paper_id: str) -> int | None:
         """Delete chunks for a paper, or None when it is unknown."""
