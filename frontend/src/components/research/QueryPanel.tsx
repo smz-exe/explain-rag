@@ -15,6 +15,7 @@ import {
   TimingSkeleton,
 } from "@/components";
 import type { QueryInputHandle } from "@/components/QueryInput";
+import { exampleQuestions } from "@/lib/site";
 import type { QueryCreatedResponse } from "@/api/model";
 import { useGetFaithfulnessQueryQueryIdFaithfulnessGet } from "@/api/queries/query/query";
 
@@ -117,6 +118,8 @@ export const QueryPanel = forwardRef<QueryInputHandle, QueryPanelProps>(
         ? "failed"
         : (polled?.status ?? response?.faithfulness_status);
 
+    const isEmpty = !response && !isLoading && !error;
+
     return (
       <div className={cn("flex flex-col gap-4 p-4", className)}>
         {/* Query Input */}
@@ -126,6 +129,7 @@ export const QueryPanel = forwardRef<QueryInputHandle, QueryPanelProps>(
             onSubmit={onSubmit}
             isLoading={isLoading}
             defaultQuestion={prefilledQuestion}
+            examples={isEmpty ? exampleQuestions : undefined}
           />
         </section>
 
@@ -185,7 +189,7 @@ export const QueryPanel = forwardRef<QueryInputHandle, QueryPanelProps>(
         )}
 
         {/* Empty State */}
-        {!response && !isLoading && !error && (
+        {isEmpty && (
           <div className="text-atlas-text-secondary py-12 text-center">
             <p className="mb-1 text-sm">Ask a question about the papers</p>
             <p className="text-xs opacity-60">

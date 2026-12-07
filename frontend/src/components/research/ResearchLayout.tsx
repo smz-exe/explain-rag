@@ -2,6 +2,7 @@
 
 import { type ReactNode } from "react";
 import { cn } from "@/lib/utils";
+import { SiteHeader } from "./SiteHeader";
 
 interface ResearchLayoutProps {
   /** Left panel content (papers list) */
@@ -15,7 +16,8 @@ interface ResearchLayoutProps {
 }
 
 /**
- * Split-panel layout for the Research Atlas page.
+ * Split-panel layout for the Research Atlas page, under a header that names
+ * the app.
  *
  * Desktop: Papers panel (left) | Query panel (right)
  * Mobile: Stacked vertically (query first, then papers)
@@ -29,7 +31,14 @@ export function ResearchLayout({
   className,
 }: ResearchLayoutProps) {
   return (
-    <div className={cn("bg-atlas-background min-h-screen", className)}>
+    <div
+      className={cn(
+        "bg-atlas-background flex min-h-screen flex-col lg:h-screen",
+        className
+      )}
+    >
+      <SiteHeader />
+
       {/* Mobile layout: stacked */}
       <div className="flex flex-col lg:hidden">
         {/* Query panel first on mobile for better UX */}
@@ -40,8 +49,9 @@ export function ResearchLayout({
       </div>
 
       {/* Desktop layout: split panels with optional center visualization */}
-      {/* min-h-0 on grid items prevents content from expanding grid cells beyond h-screen */}
-      <div className="hidden h-screen lg:grid lg:grid-cols-[320px_1fr_400px]">
+      {/* The row takes the height left under the header; min-h-0 on grid items
+          keeps their content from stretching it */}
+      <div className="hidden min-h-0 flex-1 lg:grid lg:grid-cols-[320px_1fr_400px] lg:grid-rows-[minmax(0,1fr)]">
         {/* Left panel: Papers */}
         <aside className="border-atlas-border bg-atlas-surface flex min-h-0 flex-col border-r">
           <div className="border-atlas-border shrink-0 border-b px-4 py-3">
