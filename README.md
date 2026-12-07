@@ -14,7 +14,7 @@ Explainable Retrieval-Augmented Generation over arXiv papers. Every answer carri
 - **Cited answers** — bracket citations map every claim in the answer to the retrieved chunks it came from
 - **Claim-level faithfulness verification** — the answer is decomposed into claims and each is checked against the retrieved context, with verdict, evidence chunks, and reasoning. Verification runs as a background task, so the answer returns in ~9s instead of ~42s and the report fills in while you read
 - **Cross-encoder reranking** — optional; each chunk displays its vector rank next to its reranked rank
-- **Research Atlas** — UMAP + HDBSCAN projection of all paper embeddings into 3D; queries are projected into the same space with connections to the retrieved papers
+- **Research Atlas** — UMAP projection of all paper embeddings into 3D, colored by HDBSCAN clusters found in a separate 10-dimensional UMAP space; queries are projected into the same 3D space with connections to the retrieved papers
 - **Timing trace** — measured latency for every pipeline stage
 
 <img src="assets/faithfulness-detail.png" width="360" alt="Faithfulness report: per-claim verdicts with evidence and reasoning">
@@ -52,7 +52,7 @@ flowchart LR
     P --> ARX
 ```
 
-Query pipeline, with measured median latencies (28-question harness run on `claude-sonnet-5`):
+Query pipeline, with measured median latencies (28-question harness run on `claude-sonnet-5`, against the earlier 28-paper corpus):
 
 ```mermaid
 flowchart LR
@@ -66,7 +66,7 @@ Reading a stored query takes more than knowing its id. `POST /query` returns a s
 
 ## Evaluation
 
-`app/eval/` contains a quality harness: a committed 28-question set generated one-per-paper from abstracts, so each question has its source paper as retrieval ground truth by construction — no LLM judge in the retrieval metrics. Committed results: source-paper hit rate 0.82 @ top-10; reranking improves hit@1 from 0.46 to 0.61 within the retrieved window. These figures are identical across the `claude-sonnet-4-5` and `claude-sonnet-5` runs, which is the expected consequence of keeping the LLM out of the retrieval metrics: only the local embedding and reranking models decide them. Method and caveats: [app/eval/README.md](app/eval/README.md).
+`app/eval/` contains a quality harness: a committed 28-question set generated one-per-paper from abstracts, so each question has its source paper as retrieval ground truth by construction — no LLM judge in the retrieval metrics. Committed results: source-paper hit rate 0.82 @ top-10; reranking improves hit@1 from 0.46 to 0.61 within the retrieved window. These figures are identical across the `claude-sonnet-4-5` and `claude-sonnet-5` runs, which is the expected consequence of keeping the LLM out of the retrieval metrics: only the local embedding and reranking models decide them. All figures here, latencies included, were measured on the 28-paper corpus. The corpus is now 128 papers and the harness has not been re-run on it, so read them as results for the smaller corpus. Method and caveats: [app/eval/README.md](app/eval/README.md).
 
 ## Stack
 
