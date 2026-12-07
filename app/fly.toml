@@ -36,12 +36,17 @@ type = 'requests'
 hard_limit = 100
 soft_limit = 80
 
+# The proxy stops routing to a machine whose check fails, so the check must not
+# depend on the database: a paused database should surface as error responses
+# the frontend can explain, not as an API that stops answering. /live answers
+# once the app has started; /health (DB-backed) stays for the keepalive pings.
+# tests/test_deploy_config.py enforces this.
 [[http_service.checks]]
 interval = '30s'
 timeout = '10s'
 grace_period = '6m0s'
 method = 'GET'
-path = '/health'
+path = '/live'
 protocol = 'http'
 
 # Persistent volume for ML models (survives deploys)

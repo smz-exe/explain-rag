@@ -11,13 +11,19 @@ name: Keepalive
 # A failed run also doubles as a lightweight downtime signal (GitHub
 # emails the repo owner on scheduled-workflow failures).
 #
-# Note: GitHub disables scheduled workflows after ~60 days without
-# repository activity; a push re-enables them.
+# GitHub disables scheduled workflows after 60 days without repository
+# activity, and a push does not turn a disabled one back on. That is how this
+# pinger stopped in Oct 2026 and the database paused. Two guards against a
+# repeat: the last step below resets the inactivity count, and a daily Vercel
+# schedule (frontend/vercel.json) pings /health independently of this repo.
 
 on:
   schedule:
     - cron: "17 */6 * * *" # every 6 hours, off the hour to avoid congestion
   workflow_dispatch:
+
+permissions:
+  actions: write # only for re-enabling this workflow below
 
 jobs:
   ping:
@@ -39,3 +45,13 @@ jobs:
           done
           echo "Health check failed after 3 attempts"
           exit 1
+
+      - name: Reset the inactivity count
+        # Re-enabling the already-enabled workflow restarts GitHub's 60-day
+        # count. GitHub does not document this, so the Vercel schedule is the
+        # backup. Runs even when the ping failed, so an outage cannot also let
+        # this workflow lapse.
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api -X PUT "repos/${GITHUB_REPOSITORY}/actions/workflows/keepalive.yml/enable"
