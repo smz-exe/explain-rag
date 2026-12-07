@@ -65,9 +65,10 @@ USER appuser
 # Expose port
 EXPOSE 8000
 
-# Health check - increased start-period for model download on first deploy
+# Liveness only, like the Fly service check in fly.toml: a database outage must
+# not mark the container unhealthy. Long start-period for the first model download.
 HEALTHCHECK --interval=30s --timeout=10s --start-period=300s --retries=3 \
-    CMD curl -f http://localhost:8000/health || exit 1
+    CMD curl -f http://localhost:8000/live || exit 1
 
 # Run the application
 CMD ["uvicorn", "src.main:app", "--host", "0.0.0.0", "--port", "8000"]
