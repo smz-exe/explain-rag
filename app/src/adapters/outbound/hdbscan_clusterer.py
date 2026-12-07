@@ -19,6 +19,7 @@ class HDBSCANClusterer(ClusteringPort):
         metric: str = "euclidean",
         cluster_selection_method: str = "eom",
         min_cluster_fraction: float = 0.0,
+        max_cluster_fraction: float = 0.0,
         reducer: DimensionalityReductionPort | None = None,
         reduced_dimensions: int = 10,
     ):
@@ -31,6 +32,10 @@ class HDBSCANClusterer(ClusteringPort):
             cluster_selection_method: Method for cluster selection ('eom' or 'leaf').
             min_cluster_fraction: Minimum cluster size as a share of the input,
                 so the threshold grows with the corpus; min_cluster_size is the floor.
+            max_cluster_fraction: Largest cluster HDBSCAN may select, as a share of
+                the input. Excess-of-mass selection can keep a node near the root of
+                the cluster tree, which puts most of the corpus in one cluster.
+                0 disables the cap, as does a cap no larger than the minimum size.
             reducer: Projects embeddings before clustering. Density clustering in
                 the raw embedding space tends to find one cluster, because
                 embeddings of related documents all sit near a shared centroid.
@@ -38,6 +43,8 @@ class HDBSCANClusterer(ClusteringPort):
         """
         if not 0.0 <= min_cluster_fraction < 1.0:
             raise ValueError(f"min_cluster_fraction must be in [0, 1), got {min_cluster_fraction}")
+        if not 0.0 <= max_cluster_fraction <= 1.0:
+            raise ValueError(f"max_cluster_fraction must be in [0, 1], got {max_cluster_fraction}")
         if reduced_dimensions < 2:
             raise ValueError(f"reduced_dimensions must be at least 2, got {reduced_dimensions}")
         self._min_cluster_size = min_cluster_size
@@ -45,6 +52,7 @@ class HDBSCANClusterer(ClusteringPort):
         self._metric = metric
         self._cluster_selection_method = cluster_selection_method
         self._min_cluster_fraction = min_cluster_fraction
+        self._max_cluster_fraction = max_cluster_fraction
         self._reducer = reducer
         self._reduced_dimensions = reduced_dimensions
         self._labels: np.ndarray | None = None
@@ -69,9 +77,11 @@ class HDBSCANClusterer(ClusteringPort):
             return []
 
         points = await self._clustering_space(embeddings)
+        min_cluster_size = self._effective_min_cluster_size(len(points))
 
         clusterer = hdbscan.HDBSCAN(
-            min_cluster_size=self._effective_min_cluster_size(len(points)),
+            min_cluster_size=min_cluster_size,
+            max_cluster_size=self._max_cluster_size(len(points), min_cluster_size),
             min_samples=self._min_samples,
             metric=self._metric,
             cluster_selection_method=self._cluster_selection_method,
@@ -104,6 +114,11 @@ class HDBSCANClusterer(ClusteringPort):
         """Scale the minimum with the input, never below the floor or HDBSCAN's 2."""
         scaled = int(n_points * self._min_cluster_fraction)
         return max(min(max(self._min_cluster_size, scaled), n_points), 2)
+
+    def _max_cluster_size(self, n_points: int, min_cluster_size: int) -> int:
+        """The cap in points, or 0 (HDBSCAN's "no limit") when it would not exceed the minimum."""
+        cap = int(n_points * self._max_cluster_fraction)
+        return cap if cap > min_cluster_size else 0
 
     async def get_cluster_count(self) -> int:
         """Get the number of clusters found (excluding noise).
