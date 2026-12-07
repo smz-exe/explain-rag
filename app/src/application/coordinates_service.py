@@ -66,13 +66,16 @@ class CoordinatesService:
         # so only a recompute in this process makes them current.
         self._computed_in_process = False
         self._last_synced_at: float | None = None
+        # A refresh_if_stale() run that no reader is waiting on
+        self._background_refresh: asyncio.Task[bool] | None = None
 
     async def initialize(self) -> None:
         """Initialize service by loading persisted data if available.
 
         Call this method on startup to restore coordinates from storage. They
-        are served only until refresh_if_stale() recomputes them, or for longer
-        if that fails (for example while the database is unreachable).
+        are served until refresh_if_stale() recomputes them, which can take
+        minutes, or for longer if that fails (for example while the database
+        is unreachable).
         Note: UMAP will not be fitted after loading, so get_query_coordinates()
         will return None until a recompute runs.
         """
@@ -103,8 +106,9 @@ class CoordinatesService:
 
         The database is checked at most once per staleness_check_interval, and
         callers that arrive during a recompute wait for it instead of starting
-        another. A failure is logged and leaves the current Atlas in place, so
-        a read never fails because a refresh did.
+        another. Readers go through refresh_for_read(), which waits only when
+        there is no Atlas yet. A failure is logged and leaves the current Atlas
+        in place, so a read never fails because a refresh did.
 
         Returns:
             True if the Atlas was recomputed.
@@ -123,6 +127,41 @@ class CoordinatesService:
                 logger.exception("Research Atlas refresh failed; serving the coordinates it has")
                 return False
             return True
+
+    async def refresh_for_read(self) -> None:
+        """Keep the Atlas current for a reader without making it wait on UMAP.
+
+        A recompute can take minutes: 212 s on the production machine right
+        after the 2026-12-07 deploy, and every Atlas read waited it out. Now a
+        reader waits only when there is no Atlas to show. Otherwise it gets
+        the current one, and a check (and any recompute) runs in the
+        background for the readers after it.
+        """
+        if not self.is_computed:
+            await self.refresh_if_stale()
+            return
+        if not self._synced_recently():
+            self.start_refresh()
+
+    def start_refresh(self) -> None:
+        """Run refresh_if_stale() in the background, unless one already is.
+
+        refresh_if_stale() logs its own failures, so the task only ever ends
+        in a result or a cancellation. close() cancels it.
+        """
+        if self._background_refresh is not None and not self._background_refresh.done():
+            return
+        self._background_refresh = asyncio.create_task(self.refresh_if_stale())
+
+    async def close(self) -> None:
+        """Stop a background refresh still running; call on shutdown."""
+        task = self._background_refresh
+        if task is None:
+            return
+        task.cancel()
+        # wait() neither raises the task's CancelledError nor swallows a
+        # cancellation of the caller, as suppress(CancelledError) would
+        await asyncio.wait([task])
 
     def _synced_recently(self) -> bool:
         """Whether a check or recompute ran within the staleness interval."""
