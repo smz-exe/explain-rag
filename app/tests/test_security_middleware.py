@@ -1,8 +1,11 @@
 """Tests for security headers, request body size limit, and liveness/readiness probes."""
 
+import logging
+
 import pytest
 from httpx import ASGITransport, AsyncClient
 
+from src.adapters.inbound.http.middleware import UnhandledErrorMiddleware
 from src.main import create_app
 from tests.conftest import (
     MockClusteringPort,
@@ -178,3 +181,108 @@ class TestProbes:
 
         assert response.status_code == 503
         assert response.json() == {"status": "not_ready"}
+
+
+class TestUnhandledErrors:
+    """An unhandled exception must still produce a response the browser can read.
+
+    Starlette runs `exception_handler(Exception)` in its outermost layer, so a
+    500 built there skips CORSMiddleware. The browser then reports a CORS
+    failure, and the frontend cannot tell a server error from a dead network.
+    """
+
+    ORIGIN = "http://localhost:3000"
+
+    @pytest.fixture
+    async def failing_client(self, sample_chunks):
+        app = build_app(sample_chunks, vector_store=FailingVectorStore())
+        # Default transport: if the exception escaped the app, the test would fail
+        transport = ASGITransport(app=app)
+        async with AsyncClient(transport=transport, base_url="http://test") as c:
+            yield c
+
+    async def test_500_carries_cors_header_for_allowed_origin(self, failing_client):
+        response = await failing_client.get("/health", headers={"Origin": self.ORIGIN})
+
+        assert response.status_code == 500
+        assert response.headers["access-control-allow-origin"] == self.ORIGIN
+        assert response.json()["error"] == "internal_error"
+
+    async def test_500_carries_security_headers(self, failing_client):
+        response = await failing_client.get("/health", headers={"Origin": self.ORIGIN})
+
+        assert response.headers["x-content-type-options"] == "nosniff"
+
+    async def test_500_hides_exception_text_in_production(self, monkeypatch, sample_chunks):
+        monkeypatch.setenv("ENVIRONMENT", "production")
+        app = build_app(sample_chunks, vector_store=FailingVectorStore())
+        transport = ASGITransport(app=app)
+
+        async with AsyncClient(transport=transport, base_url="http://test") as c:
+            response = await c.get("/health")
+
+        assert response.status_code == 500
+        assert "database unreachable" not in response.text
+
+    async def test_500_shows_exception_text_in_development(self, failing_client):
+        response = await failing_client.get("/health")
+
+        assert "database unreachable" in response.json()["message"]
+
+
+class TestUnhandledErrorMiddlewareEdges:
+    """The paths a full app request does not reach: a failure mid-response,
+    and scopes that are not HTTP."""
+
+    HTTP_SCOPE = {"type": "http", "path": "/stream", "method": "GET", "headers": []}
+
+    @staticmethod
+    async def _receive() -> dict:
+        return {"type": "http.request", "body": b"", "more_body": False}
+
+    async def test_failure_after_response_start_is_reraised(self):
+        sent: list[dict] = []
+
+        async def streaming_app(scope, receive, send):
+            await send({"type": "http.response.start", "status": 200, "headers": []})
+            raise ConnectionError("stream broke")
+
+        async def send(message):
+            sent.append(message)
+
+        middleware = UnhandledErrorMiddleware(streaming_app)
+
+        with pytest.raises(ConnectionError):
+            await middleware(self.HTTP_SCOPE, self._receive, send)
+
+        # A second response start would be a protocol error
+        assert [m["type"] for m in sent] == ["http.response.start"]
+
+    async def test_failure_after_response_start_is_left_to_the_server_to_log(self, caplog):
+        async def streaming_app(scope, receive, send):
+            await send({"type": "http.response.start", "status": 200, "headers": []})
+            raise ConnectionError("stream broke")
+
+        async def send(message):
+            pass
+
+        middleware = UnhandledErrorMiddleware(streaming_app)
+
+        with caplog.at_level(logging.ERROR), pytest.raises(ConnectionError):
+            await middleware(self.HTTP_SCOPE, self._receive, send)
+
+        # Starlette and uvicorn log the re-raised exception; logging here too
+        # would print the same traceback twice
+        assert not caplog.records
+
+    async def test_non_http_scope_is_passed_through_untouched(self):
+        async def websocket_app(scope, receive, send):
+            raise ConnectionError("websocket failure")
+
+        async def send(message):
+            raise AssertionError("middleware must not send on a non-HTTP scope")
+
+        middleware = UnhandledErrorMiddleware(websocket_app)
+
+        with pytest.raises(ConnectionError):
+            await middleware({"type": "websocket", "path": "/ws"}, self._receive, send)

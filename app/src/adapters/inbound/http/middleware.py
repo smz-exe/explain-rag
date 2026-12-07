@@ -1,5 +1,6 @@
-"""HTTP middleware for security headers and request body size limits."""
+"""HTTP middleware for error responses, security headers, and body size limits."""
 
+import logging
 from collections.abc import Awaitable, Callable
 
 from fastapi import Request, Response
@@ -9,6 +10,56 @@ from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 _HSTS_VALUE = "max-age=63072000; includeSubDomains"
+_SANITIZED_ERROR_MESSAGE = "An unexpected error occurred. Please try again later."
+
+logger = logging.getLogger(__name__)
+
+
+class UnhandledErrorMiddleware:
+    """Turn an unhandled exception into a structured JSON 500.
+
+    This replaces `app.exception_handler(Exception)`, which Starlette runs in
+    ServerErrorMiddleware, the outermost layer. A response built there skips
+    CORSMiddleware and the security headers, so the browser reports a CORS
+    failure and the frontend cannot tell a server error from a dead network.
+    Registered innermost, this layer's 500 passes back out through both.
+
+    Full exception details are logged whenever this layer answers with the
+    500. The client sees them only when `expose_details` is set (development).
+    """
+
+    def __init__(self, app: ASGIApp, expose_details: bool = False):
+        self.app = app
+        self._expose_details = expose_details
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+
+        response_started = False
+
+        async def tracking_send(message: Message) -> None:
+            nonlocal response_started
+            if message["type"] == "http.response.start":
+                response_started = True
+            await send(message)
+
+        try:
+            await self.app(scope, receive, tracking_send)
+        except Exception as exc:
+            if response_started:
+                # Headers are already on the wire, so a second response is
+                # invalid. Starlette and uvicorn log what is re-raised; logging
+                # here as well would print the same traceback twice.
+                raise
+            logger.exception("Unhandled exception on %s", scope.get("path"))
+            message = str(exc) if self._expose_details else _SANITIZED_ERROR_MESSAGE
+            response = JSONResponse(
+                status_code=500,
+                content={"error": "internal_error", "message": message, "path": scope["path"]},
+            )
+            await response(scope, receive, send)
 
 
 class SecurityHeadersMiddleware(BaseHTTPMiddleware):
