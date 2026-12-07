@@ -3,27 +3,27 @@
 [![CI](https://github.com/smz-exe/explain-rag/actions/workflows/ci.yml/badge.svg)](https://github.com/smz-exe/explain-rag/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
-Explainable Retrieval-Augmented Generation over arXiv papers. Every answer carries inline citations, a claim-level faithfulness report, and a per-stage timing trace; the corpus itself is browsable as a 3D map.
+Question answering over arXiv papers that shows its work. Answers cite the passages they draw on, every claim is checked against those passages, and each pipeline stage is timed. The corpus can be explored as a 3D map.
 
 **Live demo:** <https://explain-rag.vercel.app>
 
-![Research Atlas with a query: connection lines to retrieved papers, a cited answer, and the faithfulness report](assets/query-flow.png)
+![Research Atlas with a query: a cited answer, the faithfulness report, and the reranked chunks](assets/query-flow.png)
 
 ## Features
 
-- **Cited answers** — bracket citations map every claim in the answer to the retrieved chunks it came from
-- **Claim-level faithfulness verification** — the answer is decomposed into claims and each is checked against the retrieved context, with verdict, evidence chunks, and reasoning. Verification runs as a background task, so the answer returns in ~9s instead of ~42s and the report fills in while you read
-- **Cross-encoder reranking** — optional; each chunk displays its vector rank next to its reranked rank
-- **Research Atlas** — UMAP projection of all paper embeddings into 3D, grouped by HDBSCAN clusters found in a separate 10-dimensional UMAP space. Each cluster is numbered and named by the terms that set it apart from the others (class-based TF-IDF over titles and abstracts); pointing at a cluster in the list or the view fades the rest. Queries are projected into the same 3D space with connections to the retrieved papers
-- **Timing trace** — measured latency for every pipeline stage
+- **Cited answers.** Bracketed citations link each claim to the retrieved chunk behind it.
+- **Claim-level fact checks.** The answer is split into claims, and each one gets a verdict, the evidence, and the reasoning. Checking runs in the background, so the answer arrives in about 9 s instead of 42 s.
+- **Reranking.** An optional cross-encoder reorders the retrieved chunks, and each chunk shows how far it moved.
+- **Research Atlas.** A 3D UMAP map of every paper. HDBSCAN finds clusters in a separate 10-D projection, and each cluster is named by the terms that set it apart (class-based TF-IDF). Queries appear on the map, linked to the papers they retrieved.
+- **Timing trace.** Measured latency for each stage.
 
 <img src="assets/faithfulness-detail.png" width="360" alt="Faithfulness report: per-claim verdicts with evidence and reasoning">
 
 ## Architecture
 
-Hexagonal (ports & adapters). The domain and application layers import no SDKs; every external system sits behind a port ABC and is injected in `main.py`.
+Hexagonal (ports and adapters). The domain and application layers import no SDKs. Every external system sits behind a port and is wired up in `main.py`.
 
-These boundaries are enforced by tests, not by convention. `test_port_conformance.py` walks the AST of every module and fails the build if the domain imports a driver or framework, the application reaches into an adapter, an SDK escapes an outbound adapter, or an HTTP router takes more than one port instead of delegating to a service.
+Tests enforce these boundaries. `test_port_conformance.py` parses every module and fails the build if the domain imports a framework, a service reaches into an adapter, an SDK leaks out of an outbound adapter, or an HTTP router takes more than one port.
 
 ```mermaid
 flowchart LR
@@ -52,7 +52,7 @@ flowchart LR
     P --> ARX
 ```
 
-Query pipeline, with measured median latencies (28-question harness run on `claude-sonnet-5`, against the earlier 28-paper corpus):
+The query pipeline, with median latencies from the evaluation run (28 papers, `claude-sonnet-5`):
 
 ```mermaid
 flowchart LR
@@ -60,13 +60,15 @@ flowchart LR
     A -. background task .-> V[verify claims<br>34.0s] -. poll .-> F[faithfulness report]
 ```
 
-Verification dominates end-to-end latency, so it is deferred: the API responds after generation with `faithfulness_status: "pending"` and the client polls `GET /query/{id}/faithfulness`.
+The API responds as soon as the answer is generated, with `faithfulness_status: "pending"`, and the client polls `GET /query/{id}/faithfulness` for the report.
 
-Reading a stored query takes more than knowing its id. `POST /query` returns a short-lived capability token scoped to that single query, and the read endpoints (explanation, faithfulness, export) accept either that token or an admin session. The token is sent in the `Authorization` header rather than the URL, so it stays out of browser history and server logs.
+Stored queries are private. `POST /query` returns a short-lived token scoped to that one query. The read endpoints accept it, or an admin session, in the `Authorization` header, so it never shows up in URLs or logs.
 
 ## Evaluation
 
-`app/eval/` contains a quality harness: a committed 28-question set generated one-per-paper from abstracts, so each question has its source paper as retrieval ground truth by construction — no LLM judge in the retrieval metrics. Committed results: source-paper hit rate 0.82 @ top-10; reranking improves hit@1 from 0.46 to 0.61 within the retrieved window. These figures are identical across the `claude-sonnet-4-5` and `claude-sonnet-5` runs, which is the expected consequence of keeping the LLM out of the retrieval metrics: only the local embedding and reranking models decide them. All figures here, latencies included, were measured on the 28-paper corpus. The corpus is now 128 papers and the harness has not been re-run on it, so read them as results for the smaller corpus. Method and caveats: [app/eval/README.md](app/eval/README.md).
+`app/eval/` holds a regression harness, not a benchmark. Each of its 28 questions was generated from one paper's abstract, so the source paper is the ground truth for retrieval and no LLM judge is involved.
+
+On the original 28-paper corpus, the source paper appears in the top 10 for 82% of questions, and reranking those 10 chunks raises hit@1 from 0.46 to 0.61. Only the local embedding and reranking models affect these numbers; they were identical under `claude-sonnet-4-5` and `claude-sonnet-5`. The corpus has since grown to 128 papers, and the harness has not been re-run on it. Method and caveats: [app/eval/README.md](app/eval/README.md).
 
 ## Stack
 
@@ -79,14 +81,14 @@ Reading a stored query takes more than knowing its id. `POST /query` returns a s
 
 ## Quality
 
-- 416 backend tests with an enforced 80% coverage gate; mypy and ruff in CI
-- 68 Playwright E2E checks covering the query flow, deferred verification, admin auth and ingest, error handling, and responsive layout
-- Reproducible builds: Docker installs from `uv.lock`, the generated API client is committed, pnpm is pinned via `packageManager`
-- CI deploys to Fly.io only after every gate passes
+- 491 backend tests, an 80% coverage gate, mypy, and ruff in CI
+- 49 Playwright specs run at desktop and mobile sizes: queries, deferred verification, admin login and ingest, error states, and layout
+- Reproducible builds: Docker installs from `uv.lock`, the generated API client is committed, and pnpm is pinned
+- CI deploys to Fly.io only after every check passes
 
 ## Development
 
-Requires a PostgreSQL database with pgvector (locally: `supabase start`) and the env vars in [app/.env.example](app/.env.example).
+Requires PostgreSQL with pgvector (locally: `supabase start`) and the variables in [app/.env.example](app/.env.example).
 
 ```bash
 # backend (from app/)
