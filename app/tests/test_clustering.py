@@ -1,8 +1,50 @@
 """Tests for clustering adapters."""
 
+from pathlib import Path
+from typing import Any
+
+import numpy as np
 import pytest
+from sklearn.metrics import adjusted_rand_score
 
 from src.adapters.outbound.hdbscan_clusterer import HDBSCANClusterer
+from src.adapters.outbound.umap_reducer import UMAPReducer
+from src.config import Settings
+from src.domain.ports.dimensionality_reduction import DimensionalityReductionPort
+
+FIXTURES = Path(__file__).parent / "fixtures"
+
+
+def _default(field: str) -> Any:
+    """Shipped default of a Settings field, read without loading the environment."""
+    return Settings.model_fields[field].default
+
+
+def _blobs(*specs: tuple[float, float, int]) -> list[list[float]]:
+    """Tight 2-D blobs: each spec is (center_x, center_y, n_points)."""
+    return [[cx + 0.01 * i, cy + 0.01 * i] for cx, cy, n_points in specs for i in range(n_points)]
+
+
+class RecordingReducer(DimensionalityReductionPort):
+    """Reducer stub that returns fixed points and records each fit_transform call."""
+
+    def __init__(self, points: list[tuple[float, ...]]):
+        self._points = points
+        self.calls: list[tuple[int, int]] = []
+
+    def is_fitted(self) -> bool:
+        return bool(self.calls)
+
+    async def fit_transform(
+        self,
+        embeddings: list[list[float]],
+        n_components: int = 3,
+    ) -> list[tuple[float, float, float]]:
+        self.calls.append((len(embeddings), n_components))
+        return self._points  # type: ignore[return-value]
+
+    async def transform(self, embeddings: list[list[float]]) -> list[tuple[float, float, float]]:
+        raise NotImplementedError
 
 
 class TestHDBSCANClusterer:
@@ -123,3 +165,111 @@ class TestHDBSCANClusterer:
         count = await clusterer.get_cluster_count()
 
         assert count == 0
+
+
+class TestHDBSCANClustererSizing:
+    """min_cluster_size is a floor; min_cluster_fraction scales it with the corpus."""
+
+    # Two blobs of 8 and one of 3: 19 points
+    EMBEDDINGS = _blobs((0.0, 0.0, 8), (10.0, 10.0, 8), (-10.0, 10.0, 3))
+
+    @pytest.mark.asyncio
+    async def test_fraction_raises_minimum_above_floor(self):
+        """A 3-point group stops counting as a cluster once 25% of 19 points is required."""
+        clusterer = HDBSCANClusterer(min_cluster_size=3, min_samples=1, min_cluster_fraction=0.25)
+
+        labels = await clusterer.cluster(self.EMBEDDINGS)
+
+        assert await clusterer.get_cluster_count() == 2
+        assert labels[-3:] == [-1, -1, -1]
+
+    @pytest.mark.asyncio
+    async def test_floor_applies_when_fraction_is_small(self):
+        """With a fraction below one point, the floor of 3 still admits the small group."""
+        clusterer = HDBSCANClusterer(min_cluster_size=3, min_samples=1, min_cluster_fraction=0.01)
+
+        await clusterer.cluster(self.EMBEDDINGS)
+
+        assert await clusterer.get_cluster_count() == 3
+
+    @pytest.mark.parametrize("fraction", [-0.1, 1.0])
+    def test_rejects_fraction_outside_unit_interval(self, fraction):
+        with pytest.raises(ValueError, match="min_cluster_fraction"):
+            HDBSCANClusterer(min_cluster_fraction=fraction)
+
+
+class TestHDBSCANClustererProjection:
+    """With a reducer, density clustering runs in the reducer's space, not the raw one."""
+
+    @pytest.mark.asyncio
+    async def test_clusters_in_reduced_space(self):
+        """Identical raw vectors split by the projection the reducer returns."""
+        reducer = RecordingReducer(
+            [(0.0, 0.01 * i) for i in range(4)] + [(10.0, 0.01 * i) for i in range(4)]
+        )
+        clusterer = HDBSCANClusterer(
+            min_cluster_size=2, min_samples=1, reducer=reducer, reduced_dimensions=2
+        )
+
+        labels = await clusterer.cluster([[1.0] * 8 for _ in range(8)])
+
+        assert reducer.calls == [(8, 2)]
+        assert await clusterer.get_cluster_count() == 2
+        assert len(set(labels[:4])) == 1 and len(set(labels[4:])) == 1
+        assert labels[0] != labels[4]
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(("n_points", "projected"), [(11, False), (12, True)])
+    async def test_projects_only_when_points_exceed_target_dimensions(self, n_points, projected):
+        """UMAP cannot embed n points into n - 1 dimensions, so tiny corpora stay raw."""
+        half = n_points // 2
+        reducer = RecordingReducer(
+            [(0.0, 0.01 * i) for i in range(half)]
+            + [(10.0, 0.01 * i) for i in range(half, n_points)]
+        )
+        clusterer = HDBSCANClusterer(min_cluster_size=2, reducer=reducer, reduced_dimensions=10)
+        embeddings = _blobs((0.0, 0.0, half), (10.0, 10.0, n_points - half))
+
+        labels = await clusterer.cluster(embeddings)
+
+        assert reducer.calls == ([(n_points, 10)] if projected else [])
+        assert len(labels) == n_points
+        assert await clusterer.get_cluster_count() == 2
+
+    def test_rejects_projection_below_two_dimensions(self):
+        with pytest.raises(ValueError, match="reduced_dimensions"):
+            HDBSCANClusterer(reduced_dimensions=1)
+
+
+class TestSeedCorpusClustering:
+    """Regression test on real paper embeddings, with the shipped settings."""
+
+    @pytest.mark.asyncio
+    async def test_default_settings_cluster_papers_by_theme(self):
+        """The fixture holds the mean chunk embedding of each of the 128 papers in
+        seeds/papers.txt (all-MiniLM-L6-v2, 1000-char chunks, float16), labeled
+        with the seed-file section the paper is listed under.
+
+        HDBSCAN on the raw vectors put 119 of them in one cluster (ARI about 0);
+        the UMAP projection recovers the themes (ARI about 0.5 across seeds).
+        """
+        fixture = np.load(FIXTURES / "atlas_paper_embeddings.npz")
+        embeddings = fixture["embeddings"].astype(np.float64).tolist()
+        themes = fixture["themes"].tolist()
+
+        raw = HDBSCANClusterer(min_cluster_size=2, min_samples=1)
+        shipped = HDBSCANClusterer(
+            min_cluster_size=_default("hdbscan_min_cluster_size"),
+            min_samples=_default("hdbscan_min_samples"),
+            min_cluster_fraction=_default("hdbscan_min_cluster_fraction"),
+            reducer=UMAPReducer(
+                n_neighbors=_default("umap_n_neighbors"),
+                min_dist=_default("cluster_umap_min_dist"),
+                random_state=42,
+            ),
+            reduced_dimensions=_default("cluster_umap_n_components"),
+        )
+
+        assert adjusted_rand_score(themes, await raw.cluster(embeddings)) < 0.1
+        assert adjusted_rand_score(themes, await shipped.cluster(embeddings)) > 0.35
+        assert await shipped.get_cluster_count() >= 6

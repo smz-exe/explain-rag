@@ -6,10 +6,11 @@ import hdbscan
 import numpy as np
 
 from src.domain.ports.clustering import ClusteringPort
+from src.domain.ports.dimensionality_reduction import DimensionalityReductionPort
 
 
 class HDBSCANClusterer(ClusteringPort):
-    """Clustering adapter using HDBSCAN."""
+    """Clustering adapter using HDBSCAN, optionally on a lower-dimensional projection."""
 
     def __init__(
         self,
@@ -17,19 +18,35 @@ class HDBSCANClusterer(ClusteringPort):
         min_samples: int = 1,
         metric: str = "euclidean",
         cluster_selection_method: str = "eom",
+        min_cluster_fraction: float = 0.0,
+        reducer: DimensionalityReductionPort | None = None,
+        reduced_dimensions: int = 10,
     ):
         """Initialize the HDBSCAN clusterer.
 
         Args:
-            min_cluster_size: Minimum number of samples in a cluster.
+            min_cluster_size: Floor for the minimum number of samples in a cluster.
             min_samples: Number of samples in a neighborhood for core points.
             metric: Distance metric to use.
             cluster_selection_method: Method for cluster selection ('eom' or 'leaf').
+            min_cluster_fraction: Minimum cluster size as a share of the input,
+                so the threshold grows with the corpus; min_cluster_size is the floor.
+            reducer: Projects embeddings before clustering. Density clustering in
+                the raw embedding space tends to find one cluster, because
+                embeddings of related documents all sit near a shared centroid.
+            reduced_dimensions: Target dimensionality for the reducer.
         """
+        if not 0.0 <= min_cluster_fraction < 1.0:
+            raise ValueError(f"min_cluster_fraction must be in [0, 1), got {min_cluster_fraction}")
+        if reduced_dimensions < 2:
+            raise ValueError(f"reduced_dimensions must be at least 2, got {reduced_dimensions}")
         self._min_cluster_size = min_cluster_size
         self._min_samples = min_samples
         self._metric = metric
         self._cluster_selection_method = cluster_selection_method
+        self._min_cluster_fraction = min_cluster_fraction
+        self._reducer = reducer
+        self._reduced_dimensions = reduced_dimensions
         self._labels: np.ndarray | None = None
         self._cluster_count: int = 0
 
@@ -51,19 +68,16 @@ class HDBSCANClusterer(ClusteringPort):
             self._cluster_count = 0
             return []
 
-        # Adjust min_cluster_size if we have very few samples
-        min_cluster_size = min(self._min_cluster_size, len(embeddings))
-        min_cluster_size = max(min_cluster_size, 2)  # HDBSCAN needs at least 2
+        points = await self._clustering_space(embeddings)
 
         clusterer = hdbscan.HDBSCAN(
-            min_cluster_size=min_cluster_size,
+            min_cluster_size=self._effective_min_cluster_size(len(points)),
             min_samples=self._min_samples,
             metric=self._metric,
             cluster_selection_method=self._cluster_selection_method,
         )
 
-        embeddings_array = np.array(embeddings)
-        labels = await asyncio.to_thread(clusterer.fit_predict, embeddings_array)
+        labels = await asyncio.to_thread(clusterer.fit_predict, np.array(points))
         self._labels = labels
 
         # Count unique clusters (excluding -1 which is noise)
@@ -72,6 +86,24 @@ class HDBSCANClusterer(ClusteringPort):
         self._cluster_count = len(unique_labels)
 
         return labels.tolist()
+
+    async def _clustering_space(self, embeddings: list[list[float]]) -> list[list[float]]:
+        """Project embeddings with the reducer, or return them unchanged.
+
+        UMAP's spectral initialisation cannot embed n points into n - 1 or more
+        dimensions, so inputs that small are clustered in the original space.
+        """
+        if self._reducer is None or len(embeddings) <= self._reduced_dimensions + 1:
+            return embeddings
+        projected = await self._reducer.fit_transform(
+            embeddings, n_components=self._reduced_dimensions
+        )
+        return [list(point) for point in projected]
+
+    def _effective_min_cluster_size(self, n_points: int) -> int:
+        """Scale the minimum with the input, never below the floor or HDBSCAN's 2."""
+        scaled = int(n_points * self._min_cluster_fraction)
+        return max(min(max(self._min_cluster_size, scaled), n_points), 2)
 
     async def get_cluster_count(self) -> int:
         """Get the number of clusters found (excluding noise).

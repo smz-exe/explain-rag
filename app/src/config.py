@@ -63,9 +63,16 @@ class Settings(BaseSettings):
     umap_n_neighbors: int = 15  # Number of neighbors for UMAP
     umap_min_dist: float = 0.1  # Minimum distance between points in low-dimensional space
 
-    # Clustering Configuration (HDBSCAN)
-    hdbscan_min_cluster_size: int = 2  # Minimum cluster size
-    hdbscan_min_samples: int = 1  # Minimum samples for core points
+    # Clustering Configuration (UMAP projection, then HDBSCAN)
+    # Clustering runs on its own UMAP projection, separate from the 3D display:
+    # mean-of-chunk paper embeddings all sit near the corpus centroid, so HDBSCAN
+    # on the raw 384-d vectors merged 119 of 128 papers into a single cluster.
+    # The projection shares umap_n_neighbors and the cosine metric with the display.
+    cluster_umap_n_components: int = 10  # Dimensionality of the clustering projection
+    cluster_umap_min_dist: float = 0.0  # 0 packs neighbors tightly, which suits clustering
+    hdbscan_min_cluster_size: int = 3  # Floor for the minimum cluster size
+    hdbscan_min_cluster_fraction: float = 0.05  # Minimum cluster size as a share of papers
+    hdbscan_min_samples: int = 1  # Higher values collapsed to 2 clusters on some seeds
 
     # Server Configuration
     # Note: the listen address and port are set by the Dockerfile's uvicorn
