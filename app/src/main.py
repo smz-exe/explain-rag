@@ -204,6 +204,7 @@ def create_app(
             min_cluster_size=settings.hdbscan_min_cluster_size,
             min_samples=settings.hdbscan_min_samples,
             min_cluster_fraction=settings.hdbscan_min_cluster_fraction,
+            max_cluster_fraction=settings.hdbscan_max_cluster_fraction,
             reducer=UMAPReducer(
                 n_neighbors=settings.umap_n_neighbors,
                 min_dist=settings.cluster_umap_min_dist,

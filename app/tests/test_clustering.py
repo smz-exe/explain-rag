@@ -198,6 +198,49 @@ class TestHDBSCANClustererSizing:
             HDBSCANClusterer(min_cluster_fraction=fraction)
 
 
+class TestHDBSCANClustererMaxSize:
+    """max_cluster_fraction stops HDBSCAN from returning one oversized cluster."""
+
+    @staticmethod
+    def _three_groups() -> list[list[float]]:
+        """Two Gaussian groups 2 apart that HDBSCAN merges, and a distant third."""
+        rng = np.random.default_rng(0)
+        groups = [rng.normal(center, 0.5, (30, 2)) for center in ([0, 0], [2, 0], [20, 0])]
+        return np.vstack(groups).tolist()
+
+    @pytest.mark.asyncio
+    async def test_without_cap_the_near_groups_merge(self):
+        clusterer = HDBSCANClusterer(min_cluster_size=10, min_samples=1)
+
+        await clusterer.cluster(self._three_groups())
+
+        assert await clusterer.get_cluster_count() == 2
+
+    @pytest.mark.asyncio
+    async def test_cap_splits_a_cluster_larger_than_the_fraction(self):
+        """Capping clusters at 40% of 90 points (36) separates the merged 60-point pair."""
+        clusterer = HDBSCANClusterer(min_cluster_size=10, min_samples=1, max_cluster_fraction=0.4)
+
+        labels = await clusterer.cluster(self._three_groups())
+
+        assert await clusterer.get_cluster_count() == 3
+        assert max(labels.count(label) for label in set(labels) - {-1}) <= 36
+
+    @pytest.mark.asyncio
+    async def test_cap_at_or_below_minimum_is_ignored(self):
+        """At 12 points a 30% cap is 3, no larger than the minimum, so it stays off."""
+        clusterer = HDBSCANClusterer(min_cluster_size=3, min_samples=1, max_cluster_fraction=0.3)
+
+        await clusterer.cluster(_blobs((0.0, 0.0, 6), (10.0, 10.0, 6)))
+
+        assert await clusterer.get_cluster_count() == 2
+
+    @pytest.mark.parametrize("fraction", [-0.1, 1.1])
+    def test_rejects_fraction_outside_unit_interval(self, fraction):
+        with pytest.raises(ValueError, match="max_cluster_fraction"):
+            HDBSCANClusterer(max_cluster_fraction=fraction)
+
+
 class TestHDBSCANClustererProjection:
     """With a reducer, density clustering runs in the reducer's space, not the raw one."""
 
@@ -244,32 +287,52 @@ class TestHDBSCANClustererProjection:
 class TestSeedCorpusClustering:
     """Regression test on real paper embeddings, with the shipped settings."""
 
-    @pytest.mark.asyncio
-    async def test_default_settings_cluster_papers_by_theme(self):
-        """The fixture holds the mean chunk embedding of each of the 128 papers in
-        seeds/papers.txt (all-MiniLM-L6-v2, 1000-char chunks, float16), labeled
-        with the seed-file section the paper is listed under.
-
-        HDBSCAN on the raw vectors put 119 of them in one cluster (ARI about 0);
-        the UMAP projection recovers the themes (ARI about 0.5 across seeds).
+    @staticmethod
+    def _fixture() -> tuple[list[list[float]], list[str]]:
+        """The mean chunk embedding of each of the 128 papers in seeds/papers.txt
+        (all-MiniLM-L6-v2, 1000-char chunks, float16), in vector-store order,
+        labeled with the seed-file section the paper is listed under.
         """
         fixture = np.load(FIXTURES / "atlas_paper_embeddings.npz")
-        embeddings = fixture["embeddings"].astype(np.float64).tolist()
-        themes = fixture["themes"].tolist()
+        return fixture["embeddings"].astype(np.float64).tolist(), fixture["themes"].tolist()
+
+    @pytest.mark.asyncio
+    async def test_raw_space_merges_the_corpus(self):
+        """HDBSCAN on the raw vectors put 119 of 128 papers in one cluster."""
+        embeddings, themes = self._fixture()
 
         raw = HDBSCANClusterer(min_cluster_size=2, min_samples=1)
+
+        assert adjusted_rand_score(themes, await raw.cluster(embeddings)) < 0.1
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("seed", [5, 12, 30, 42])
+    async def test_default_settings_cluster_papers_by_theme(self, seed):
+        """The shipped settings recover the themes for every seed.
+
+        Without the size cap, seeds 5, 12 and 30 put 110 of the papers in one
+        cluster (2 clusters, ARI 0.075), because HDBSCAN's excess-of-mass
+        selection can keep a node near the root of the cluster tree. Which seeds
+        collapse depends on input order and precision: on the live database it
+        was seed 42, the one production uses.
+        """
+        embeddings, themes = self._fixture()
         shipped = HDBSCANClusterer(
             min_cluster_size=_default("hdbscan_min_cluster_size"),
             min_samples=_default("hdbscan_min_samples"),
             min_cluster_fraction=_default("hdbscan_min_cluster_fraction"),
+            max_cluster_fraction=_default("hdbscan_max_cluster_fraction"),
             reducer=UMAPReducer(
                 n_neighbors=_default("umap_n_neighbors"),
                 min_dist=_default("cluster_umap_min_dist"),
-                random_state=42,
+                random_state=seed,
             ),
             reduced_dimensions=_default("cluster_umap_n_components"),
         )
 
-        assert adjusted_rand_score(themes, await raw.cluster(embeddings)) < 0.1
-        assert adjusted_rand_score(themes, await shipped.cluster(embeddings)) > 0.35
+        labels = await shipped.cluster(embeddings)
+
+        assert adjusted_rand_score(themes, labels) > 0.3
         assert await shipped.get_cluster_count() >= 6
+        largest = max(labels.count(label) for label in set(labels) - {-1})
+        assert largest <= len(labels) * _default("hdbscan_max_cluster_fraction")

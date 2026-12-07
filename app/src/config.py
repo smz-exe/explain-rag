@@ -73,6 +73,9 @@ class Settings(BaseSettings):
     hdbscan_min_cluster_size: int = 3  # Floor for the minimum cluster size
     hdbscan_min_cluster_fraction: float = 0.05  # Minimum cluster size as a share of papers
     hdbscan_min_samples: int = 1  # Higher values collapsed to 2 clusters on some seeds
+    # Largest cluster as a share of papers. Without it, some UMAP seeds put about
+    # 110 of 128 papers in one cluster.
+    hdbscan_max_cluster_fraction: float = 0.3
 
     # Server Configuration
     # Note: the listen address and port are set by the Dockerfile's uvicorn
