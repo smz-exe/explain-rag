@@ -262,4 +262,37 @@ test.describe("Query Flow", () => {
     const chunk = page.locator('[id="chunk-chunk-1"]').first();
     await expect(chunk).toHaveClass(/border-primary/);
   });
+
+  test("should render the answer's Markdown, citations included", async ({
+    page,
+  }) => {
+    // Current models answer in Markdown; it used to show up as raw # and **
+    await page.route("**/query", (route) =>
+      route.fulfill({
+        json: {
+          ...mockQueryResponse,
+          answer:
+            "## How it works\n\nAttention is a **weighted sum** [1].\n\n- Heads focus on different tokens [2]",
+        },
+      })
+    );
+
+    await page.goto("/");
+    await page.getByRole("textbox").first().fill("What is attention?");
+    await page.getByRole("button", { name: /ask/i }).first().click();
+
+    const answer = page.getByTestId("answer-body").first();
+    await expect(answer).toBeVisible({ timeout: 10000 });
+    await expect(answer).not.toContainText("#");
+    await expect(answer).not.toContainText("**");
+    await expect(answer.getByText("How it works")).toBeVisible();
+    await expect(answer.locator("strong")).toHaveText("weighted sum");
+    await expect(answer.locator("li")).toContainText("Heads focus");
+
+    // A citation inside a list item still jumps to its chunk
+    await answer.getByText("[2]", { exact: true }).click();
+    await expect(page.locator('[id="chunk-chunk-2"]').first()).toHaveClass(
+      /border-primary/
+    );
+  });
 });
