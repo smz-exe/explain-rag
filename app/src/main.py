@@ -198,9 +198,18 @@ def create_app(
 
     if clusterer is None:
         logger.info("Initializing clustering adapter (HDBSCAN)")
+        # A reducer of its own: the display reducer must stay fitted to the 3D
+        # space, since queries are projected through it
         clusterer = HDBSCANClusterer(
             min_cluster_size=settings.hdbscan_min_cluster_size,
             min_samples=settings.hdbscan_min_samples,
+            min_cluster_fraction=settings.hdbscan_min_cluster_fraction,
+            reducer=UMAPReducer(
+                n_neighbors=settings.umap_n_neighbors,
+                min_dist=settings.cluster_umap_min_dist,
+                random_state=42,
+            ),
+            reduced_dimensions=settings.cluster_umap_n_components,
         )
 
     # Preload models at startup to avoid cold start on first query
