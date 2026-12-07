@@ -1,4 +1,3 @@
-import asyncio
 import logging
 import os
 from contextlib import asynccontextmanager
@@ -290,24 +289,17 @@ def create_app(
         except Exception:
             logger.exception("Startup verification reconciliation failed")
         await coordinates_service.initialize()
-        # The stored Atlas may predate this code, so recompute it now, in the
-        # background: it took 16 s on the production machine, and only Atlas
-        # reads need the result (they wait for it). refresh_if_stale() logs its
-        # own failures, so the task only ever ends in a result or cancellation.
-        atlas_refresh = (
-            asyncio.create_task(coordinates_service.refresh_if_stale())
-            if settings.recompute_coordinates_on_startup
-            else None
-        )
+        # The stored Atlas may predate this code, so recompute it, in the
+        # background: that has taken from 16 s to 212 s on the production
+        # machine. Atlas reads get the stored one meanwhile, and wait only if
+        # there is none.
+        if settings.recompute_coordinates_on_startup:
+            coordinates_service.start_refresh()
         logger.info("Startup tasks completed")
         yield
         # Shutdown - stop a refresh still running, then close connection pools
         logger.info("Running shutdown tasks...")
-        if atlas_refresh is not None:
-            atlas_refresh.cancel()
-            # wait() neither raises the task's CancelledError nor swallows a
-            # cancellation of shutdown itself, as suppress(CancelledError) would
-            await asyncio.wait([atlas_refresh])
+        await coordinates_service.close()
         if hasattr(vector_store, "close"):
             await vector_store.close()
         if hasattr(query_storage, "close"):

@@ -69,7 +69,7 @@ def create_router(coordinates_service: CoordinatesService) -> APIRouter:
         Returns:
             List of papers with coordinates and cluster assignments.
         """
-        await coordinates_service.refresh_if_stale()
+        await coordinates_service.refresh_for_read()
         coords = await coordinates_service.get_paper_coordinates()
         computed_at = coordinates_service.computed_at
 
@@ -98,7 +98,7 @@ def create_router(coordinates_service: CoordinatesService) -> APIRouter:
         Returns:
             List of clusters with labels and paper IDs.
         """
-        await coordinates_service.refresh_if_stale()
+        await coordinates_service.refresh_for_read()
         clusters = await coordinates_service.get_clusters()
         computed_at = coordinates_service.computed_at
 

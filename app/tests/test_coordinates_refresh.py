@@ -148,6 +148,27 @@ async def atlas_ids(service: CoordinatesService) -> set[str]:
     return {c.paper_id for c in await service.get_paper_coordinates()}
 
 
+async def cluster_labels(service: CoordinatesService) -> set[str]:
+    return {c.label for c in await service.get_clusters()}
+
+
+STORED_AT = datetime(2026, 12, 7, 10, 30, tzinfo=UTC)
+
+
+def stored_atlas() -> MockCoordinatesStoragePort:
+    """An Atlas a previous process stored, for the papers in the store fixture."""
+    return MockCoordinatesStoragePort(
+        initial_coordinates=[
+            PaperCoordinates(
+                paper_id=pid, arxiv_id="", title=pid, coords=(0.0, 0.0, 0.0), cluster_id=0
+            )
+            for pid in ("paper-a", "paper-b")
+        ],
+        initial_clusters=[Cluster(id=0, label="Old Pipeline", paper_ids=["paper-a"])],
+        initial_computed_at=STORED_AT,
+    )
+
+
 class TestFirstRefreshInAProcess:
     async def test_recomputes_even_when_the_stored_cache_matches_the_database(
         self, store: CountingStore, reducer: GatedReducer, clock: FakeClock
@@ -157,16 +178,7 @@ class TestFirstRefreshInAProcess:
         The 2026-12-07 deploy shipped new clustering and went on serving the
         5 clusters the old code had stored, for the very same 28 papers.
         """
-        storage = MockCoordinatesStoragePort(
-            initial_coordinates=[
-                PaperCoordinates(
-                    paper_id=pid, arxiv_id="", title=pid, coords=(0.0, 0.0, 0.0), cluster_id=0
-                )
-                for pid in ("paper-a", "paper-b")
-            ],
-            initial_clusters=[Cluster(id=0, label="Old Pipeline", paper_ids=["paper-a"])],
-            initial_computed_at=datetime(2026, 12, 7, 10, 30, tzinfo=UTC),
-        )
+        storage = stored_atlas()
         service = CoordinatesService(
             vector_store=store,
             dim_reducer=reducer,
@@ -363,6 +375,104 @@ class TestConcurrency:
         assert reducer.runs == 2
 
 
+class TestReadsDuringARecompute:
+    """A reader waits for a recompute only when there is no Atlas to show.
+
+    Right after the 2026-12-07 deploy a recompute took 212 s on the
+    production machine, and every Atlas read waited it out: the page showed
+    a spinner for three and a half minutes.
+    """
+
+    async def test_a_read_gets_the_stored_atlas_while_it_is_recomputed(
+        self, store: CountingStore, clock: FakeClock
+    ):
+        reducer = GatedReducer(released=False)
+        service = CoordinatesService(
+            vector_store=store,
+            dim_reducer=reducer,
+            clusterer=MockClusteringPort(),
+            storage=stored_atlas(),
+            staleness_check_interval=INTERVAL,
+            clock=clock,
+        )
+        await service.initialize()
+        service.start_refresh()
+        await until(lambda: reducer.active == 1)
+
+        async with asyncio.timeout(1):
+            await service.refresh_for_read()
+
+        assert await atlas_ids(service) == {"paper-a", "paper-b"}
+        assert "Old Pipeline" in await cluster_labels(service)
+
+        reducer.release.set()
+        await until(lambda: service.computed_at != STORED_AT)
+        assert "Old Pipeline" not in await cluster_labels(service)
+
+    async def test_a_read_waits_when_there_is_no_atlas_to_show(self, store: CountingStore):
+        reducer = GatedReducer(released=False)
+        service = CoordinatesService(
+            vector_store=store, dim_reducer=reducer, clusterer=MockClusteringPort()
+        )
+
+        reader = asyncio.create_task(service.refresh_for_read())
+        await until(lambda: reducer.active == 1)
+        assert not reader.done()
+
+        reducer.release.set()
+        await reader
+        assert await atlas_ids(service) == {"paper-a", "paper-b"}
+
+    async def test_a_read_refreshes_a_stale_atlas_behind_it(
+        self,
+        service: CoordinatesService,
+        store: CountingStore,
+        reducer: GatedReducer,
+        clock: FakeClock,
+    ):
+        await service.refresh_if_stale()
+        computed_at = service.computed_at
+        store.chunks.append(paper_chunk("paper-c"))
+        clock.advance(INTERVAL)
+        reducer.release.clear()
+
+        async with asyncio.timeout(1):
+            await service.refresh_for_read()
+        assert await atlas_ids(service) == {"paper-a", "paper-b"}, (
+            "the read that notices the change still gets the Atlas it had"
+        )
+
+        await until(lambda: reducer.active == 1)
+        reducer.release.set()
+        await until(lambda: service.computed_at != computed_at)
+        assert await atlas_ids(service) == {"paper-a", "paper-b", "paper-c"}
+
+    async def test_reads_within_the_interval_start_no_refresh(
+        self, service: CoordinatesService, store: CountingStore
+    ):
+        await service.refresh_if_stale()
+
+        for _ in range(3):
+            await service.refresh_for_read()
+        for _ in range(10):
+            await asyncio.sleep(0)
+
+        assert store.id_queries == 0
+
+    async def test_close_stops_a_background_refresh(self, store: CountingStore):
+        reducer = GatedReducer(released=False)
+        service = CoordinatesService(
+            vector_store=store, dim_reducer=reducer, clusterer=MockClusteringPort()
+        )
+        service.start_refresh()
+        await until(lambda: reducer.active == 1)
+
+        async with asyncio.timeout(1):
+            await service.close()
+
+        assert reducer.active == 0
+
+
 class TestFailures:
     async def test_a_failed_check_serves_the_cached_atlas(
         self,
@@ -418,7 +528,11 @@ class TestFailures:
             await service.recompute_all()
 
 
-def build_app(store: MockVectorStorePort, reducer: MockDimensionalityReductionPort):
+def build_app(
+    store: MockVectorStorePort,
+    reducer: MockDimensionalityReductionPort,
+    storage: MockCoordinatesStoragePort | None = None,
+):
     return create_app(
         embedding=MockEmbeddingPort(),
         vector_store=store,
@@ -427,7 +541,7 @@ def build_app(store: MockVectorStorePort, reducer: MockDimensionalityReductionPo
         reranker=MockRerankerPort(),
         evaluator=MockEvaluationPort(),
         query_storage=MockQueryStoragePort(),
-        coordinates_storage=MockCoordinatesStoragePort(),
+        coordinates_storage=storage or MockCoordinatesStoragePort(),
         dim_reducer=reducer,
         clusterer=MockClusteringPort(),
     )
@@ -451,7 +565,13 @@ class TestAtlasEndpoints:
 
         store.chunks.append(paper_chunk("paper-c"))
 
-        papers = (await client.get("/papers/embeddings")).json()["papers"]
+        # The read that notices the change starts the refresh; a later one sees it
+        async with asyncio.timeout(2):
+            while True:
+                papers = (await client.get("/papers/embeddings")).json()["papers"]
+                if len(papers) == 3:
+                    break
+                await asyncio.sleep(0)
         clusters = (await client.get("/papers/clusters")).json()["clusters"]
         assert {p["paper_id"] for p in papers} == {"paper-a", "paper-b", "paper-c"}
         clustered = {pid for c in clusters for pid in c["paper_ids"]}
@@ -468,6 +588,27 @@ class TestStartup:
             await until(lambda: reducer.active == 1)
             reducer.release.set()
             await until(lambda: reducer.runs == 1)
+
+    async def test_reads_answer_from_the_stored_atlas_during_the_startup_recompute(
+        self, store: CountingStore
+    ):
+        """What a visitor saw for 212 s after the 2026-12-07 deploy: a spinner."""
+        reducer = GatedReducer(released=False)
+        app = build_app(store, reducer, stored_atlas())
+
+        async with (
+            asyncio.timeout(2),
+            app.router.lifespan_context(app),
+            AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client,
+        ):
+            await until(lambda: reducer.active == 1)
+
+            papers = (await client.get("/papers/embeddings")).json()["papers"]
+            clusters = (await client.get("/papers/clusters")).json()["clusters"]
+
+            assert {p["paper_id"] for p in papers} == {"paper-a", "paper-b"}
+            assert [c["label"] for c in clusters] == ["Old Pipeline"]
+            reducer.release.set()
 
     async def test_shutdown_cancels_a_refresh_still_in_progress(self, store: CountingStore):
         reducer = GatedReducer(released=False)
