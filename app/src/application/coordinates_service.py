@@ -2,9 +2,10 @@
 
 import logging
 import time
-from collections import Counter, defaultdict
+from collections import defaultdict
 from datetime import UTC, datetime
 
+from src.application.cluster_labels import PaperText, label_clusters
 from src.domain.entities.coordinates import Cluster, PaperCoordinates
 from src.domain.entities.paper import StoredPaper
 from src.domain.ports.clustering import ClusteringPort
@@ -198,7 +199,7 @@ class CoordinatesService:
         paper_ids: list[str],
         paper_metadata: dict[str, StoredPaper],
     ) -> list[Cluster]:
-        """Build cluster entities with auto-generated labels.
+        """Build cluster entities, each named by what sets it apart.
 
         Args:
             cluster_labels: Cluster assignment for each paper (-1 for noise).
@@ -206,94 +207,31 @@ class CoordinatesService:
             paper_metadata: Metadata dict keyed by paper_id.
 
         Returns:
-            List of Cluster entities.
+            List of Cluster entities, ordered by cluster ID.
         """
-        # Group papers by cluster using defaultdict
         cluster_papers: dict[int, list[str]] = defaultdict(list)
+        noise_ids: list[str] = []
         for paper_id, label in zip(paper_ids, cluster_labels, strict=True):
-            if label >= 0:  # Skip noise points
+            if label >= 0:
                 cluster_papers[label].append(paper_id)
+            else:
+                noise_ids.append(paper_id)
 
-        # Build clusters with auto-generated labels (immutable list comprehension)
+        def text_of(paper_id: str) -> PaperText:
+            # A paper without metadata adds no words, not the placeholder title
+            paper = paper_metadata.get(paper_id)
+            if paper is None:
+                return PaperText(title="", abstract="")
+            return PaperText(title=paper.title, abstract=paper.abstract)
+
+        names = label_clusters(
+            {cid: [text_of(pid) for pid in pids] for cid, pids in cluster_papers.items()},
+            background=[text_of(pid) for pid in noise_ids],
+        )
         return [
-            Cluster(
-                id=cluster_id,
-                label=self._generate_cluster_label(
-                    [paper_metadata.get(pid, _UNKNOWN_PAPER).title for pid in pids]
-                ),
-                paper_ids=pids,
-            )
+            Cluster(id=cluster_id, label=names[cluster_id], paper_ids=pids)
             for cluster_id, pids in sorted(cluster_papers.items())
         ]
-
-    def _generate_cluster_label(self, titles: list[str]) -> str:
-        """Generate a cluster label from paper titles.
-
-        Uses simple word frequency analysis to find common themes.
-
-        Args:
-            titles: List of paper titles in the cluster.
-
-        Returns:
-            A descriptive label for the cluster.
-        """
-        if not titles:
-            return "Uncategorized"
-
-        # Common words to exclude
-        stop_words = {
-            "a",
-            "an",
-            "the",
-            "of",
-            "for",
-            "and",
-            "in",
-            "on",
-            "to",
-            "with",
-            "is",
-            "are",
-            "by",
-            "from",
-            "as",
-            "at",
-            "or",
-            "be",
-            "this",
-            "that",
-            "via",
-            "using",
-            "based",
-            "towards",
-            "through",
-        }
-
-        # Extract and count significant words
-        word_counts: Counter[str] = Counter()
-        for title in titles:
-            words = title.lower().split()
-            for word in words:
-                # Clean word and filter
-                clean_word = "".join(c for c in word if c.isalnum())
-                if clean_word and len(clean_word) > 2 and clean_word not in stop_words:
-                    word_counts[clean_word] += 1
-
-        if not word_counts:
-            return "Research Papers"
-
-        # Get top words that appear in multiple titles (or most frequent if single paper)
-        threshold = max(1, len(titles) // 2)
-        common_words = [word for word, count in word_counts.most_common(5) if count >= threshold]
-
-        if not common_words:
-            # Fall back to most frequent words
-            common_words = [word for word, _ in word_counts.most_common(3)]
-
-        # Title case the label
-        label = " & ".join(word.title() for word in common_words[:3])
-
-        return label or "Research Papers"
 
     async def get_query_coordinates(
         self,

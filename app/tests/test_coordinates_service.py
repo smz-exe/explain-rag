@@ -2,6 +2,7 @@
 
 import pytest
 
+from src.application.cluster_labels import FALLBACK_LABEL
 from src.application.coordinates_service import CoordinatesService
 from src.domain.entities.coordinates import Cluster, PaperCoordinates
 from src.domain.entities.paper import StoredPaper
@@ -159,7 +160,7 @@ class TestCoordinatesService:
 
 
 class TestClusterLabelGeneration:
-    """Test cluster label generation logic."""
+    """Cluster labels come from the papers' titles and abstracts."""
 
     @pytest.fixture
     def service(self, sample_chunks):
@@ -171,47 +172,47 @@ class TestClusterLabelGeneration:
             clusterer=MockClusteringPort(),
         )
 
-    def test_generate_label_from_titles(self, service):
-        """Test label generation from paper titles."""
-        titles = [
-            "Deep Learning for Natural Language Processing",
-            "Natural Language Understanding with Transformers",
-            "Advances in Natural Language Generation",
-        ]
+    def test_clusters_are_named_from_titles_and_abstracts(self, service):
+        metadata = {
+            "a": StoredPaper(
+                paper_id="a",
+                title="Dense Passage Retrieval",
+                abstract="Retrieval of passages for question answering.",
+            ),
+            "b": StoredPaper(
+                paper_id="b",
+                title="Retrieval-Augmented Generation",
+                abstract="Generation conditioned on retrieved passages.",
+            ),
+            "c": StoredPaper(
+                paper_id="c",
+                title="Post-Training Quantization",
+                abstract="Quantization of weights to 4 bits.",
+            ),
+            "d": StoredPaper(
+                paper_id="d",
+                title="QLoRA",
+                abstract="Finetuning quantized weights with low-rank adapters.",
+            ),
+            "noise": StoredPaper(paper_id="noise", title="Something Else Entirely"),
+        }
 
-        label = service._generate_cluster_label(titles)
+        clusters = service._build_clusters(
+            [0, 0, 1, 1, -1], ["a", "b", "c", "d", "noise"], metadata
+        )
 
-        # Should contain common significant word
-        assert "natural" in label.lower() or "language" in label.lower()
+        assert [c.id for c in clusters] == [0, 1]
+        assert [c.paper_ids for c in clusters] == [["a", "b"], ["c", "d"]]
+        assert "passage" in clusters[0].label.lower()
+        assert "quantiz" in clusters[1].label.lower()
 
-    def test_generate_label_empty_titles(self, service):
-        """Test label generation with empty titles."""
-        label = service._generate_cluster_label([])
-        assert label == "Uncategorized"
+    def test_papers_without_metadata_still_get_a_cluster(self, service):
+        clusters = service._build_clusters([0, 0], ["x", "y"], {})
 
-    def test_generate_label_single_title(self, service):
-        """Test label generation with single title."""
-        titles = ["Attention Is All You Need"]
-
-        label = service._generate_cluster_label(titles)
-
-        # Should return something meaningful
-        assert len(label) > 0
-        assert label != "Uncategorized"
-
-    def test_generate_label_filters_stop_words(self, service):
-        """Test that stop words are filtered from labels."""
-        titles = [
-            "The Impact of the Model",
-            "A Study of the Method",
-        ]
-
-        label = service._generate_cluster_label(titles)
-
-        # Should not contain stop words
-        label_lower = label.lower()
-        assert "the" not in label_lower.split()
-        assert "of" not in label_lower.split()
+        assert len(clusters) == 1
+        assert clusters[0].paper_ids == ["x", "y"]
+        # No words to name it by, so not the placeholder title "Unknown"
+        assert clusters[0].label == FALLBACK_LABEL
 
 
 class TestMultiplePapers:
