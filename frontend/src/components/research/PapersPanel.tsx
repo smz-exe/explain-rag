@@ -9,6 +9,7 @@ import {
   CollapsibleTrigger,
 } from "@/components/ui/collapsible";
 import { getClusterColor } from "@/lib/design-tokens";
+import { ErrorDisplay } from "@/components/ErrorDisplay";
 
 export interface Paper {
   paper_id: string;
@@ -36,6 +37,10 @@ interface PapersPanelProps {
   onAskAboutPaper?: (paper: Paper) => void;
   /** Loading state */
   isLoading?: boolean;
+  /** Set when papers or clusters failed to load */
+  error?: Error | null;
+  /** Retry loading after an error */
+  onRetry?: () => void;
   className?: string;
 }
 
@@ -50,6 +55,8 @@ export function PapersPanel({
   onPaperSelect,
   onAskAboutPaper,
   isLoading,
+  error,
+  onRetry,
   className,
 }: PapersPanelProps) {
   // Create a stable key from cluster IDs to detect when clusters change
@@ -108,6 +115,14 @@ export function PapersPanel({
             </div>
           ))}
         </div>
+      </div>
+    );
+  }
+
+  if (error) {
+    return (
+      <div className={cn("p-4", className)}>
+        <ErrorDisplay error={error} onRetry={onRetry} />
       </div>
     );
   }

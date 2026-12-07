@@ -105,13 +105,28 @@ export function useEmbeddingSpace() {
     return embeddingsQuery.data.data.computed_at;
   }, [embeddingsQuery.data]);
 
+  // React Query keeps the last good data when a background refetch fails, so
+  // the error state is only for a query that has never loaded. Clusters count
+  // too: PapersPanel lists clustered papers under their cluster, so without
+  // clusters those papers would silently disappear.
+  const firstLoadError = (query: { data: unknown; error: unknown }) =>
+    query.data === undefined ? query.error : null;
+  const rawError =
+    firstLoadError(embeddingsQuery) ?? firstLoadError(clustersQuery);
+  const error: Error | null =
+    rawError == null
+      ? null
+      : rawError instanceof Error
+        ? rawError
+        : new Error("Failed to load the embedding space");
+
   return {
     papers,
     clusters,
     computedAt,
     isLoading: embeddingsQuery.isLoading || clustersQuery.isLoading,
     isError: embeddingsQuery.isError || clustersQuery.isError,
-    error: embeddingsQuery.error || clustersQuery.error,
+    error,
     refetch: () => {
       embeddingsQuery.refetch();
       clustersQuery.refetch();
