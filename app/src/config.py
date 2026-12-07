@@ -48,6 +48,8 @@ class Settings(BaseSettings):
     reranker_model: str = "Xenova/ms-marco-MiniLM-L-6-v2"  # FastEmbed format
 
     # Storage Configuration
+    # Research Atlas cache. Production keeps it on the Fly volume (fly.toml),
+    # so a restart serves the last Atlas instead of waiting for UMAP.
     sqlite_db_path: str = "./data/queries.db"
 
     # Database Configuration (Supabase / PostgreSQL) — required
