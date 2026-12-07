@@ -34,6 +34,9 @@ class StubVectorStore(VectorStorePort):
     async def get_paper_embeddings(self):
         return []
 
+    async def get_embedded_paper_ids(self):
+        return set()
+
 
 class StubQueryStorage(QueryStoragePort):
     """Query storage reporting a fixed count."""

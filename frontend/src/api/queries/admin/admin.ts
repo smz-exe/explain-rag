@@ -90,7 +90,9 @@ export const getRecomputeEmbeddingsAdminPapersRecomputeEmbeddingsPostUrl = () =>
  * 3. Runs HDBSCAN clustering to group similar papers
  * 4. Names each cluster from its papers' titles and abstracts
  *
- * The results are cached in memory until the next recompute.
+ * The results are cached in memory and in storage. The Atlas also
+ * recomputes itself when the papers change, so this is only needed to
+ * force a fresh layout.
  *
  * Returns:
  *     Statistics about the recomputation.

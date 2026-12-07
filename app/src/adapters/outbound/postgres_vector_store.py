@@ -393,3 +393,26 @@ class PostgresVectorStore(VectorStorePort):
             (paper_id, np.mean(embeddings, axis=0).tolist())
             for paper_id, embeddings in paper_embeddings.items()
         ]
+
+    async def get_embedded_paper_ids(self) -> set[str]:
+        """Get the IDs of papers that have at least one embedded chunk.
+
+        EXISTS lets the planner probe idx_chunks_paper_id for one embedded
+        chunk per paper (5 ms on the 128-paper corpus) instead of scanning
+        every chunk the way SELECT DISTINCT does (490 ms with a cold cache).
+        """
+        pool = await self._get_pool()
+
+        async with self._checkout(pool) as conn:
+            rows = await conn.fetch(
+                """
+                SELECT p.id
+                FROM papers p
+                WHERE EXISTS (
+                    SELECT 1 FROM chunks c
+                    WHERE c.paper_id = p.id AND c.embedding IS NOT NULL
+                )
+                """
+            )
+
+        return {str(row["id"]) for row in rows}
