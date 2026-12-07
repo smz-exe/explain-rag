@@ -1,6 +1,6 @@
 from typing import Literal
 
-from pydantic import SecretStr, model_validator
+from pydantic import Field, SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -51,6 +51,9 @@ class Settings(BaseSettings):
     # Without these a stalled connection or exhausted pool hangs the request forever.
     database_command_timeout: float = 30.0  # Max seconds for a single statement
     database_acquire_timeout: float = 10.0  # Max seconds waiting for a connection
+    # Every checkout is pinged first; one that does not answer within this many
+    # seconds is replaced. Catches sockets left dead by a long Fly suspend.
+    database_ping_timeout: float = Field(default=2.0, gt=0)
 
     # Model Loading Configuration
     preload_models: bool = True  # Preload models at startup to avoid cold start

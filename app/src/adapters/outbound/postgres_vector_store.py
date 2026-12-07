@@ -5,11 +5,13 @@ import json
 import logging
 import uuid
 from collections import defaultdict
+from contextlib import AbstractAsyncContextManager
 
 import asyncpg
 import numpy as np
 from pgvector.asyncpg import register_vector
 
+from src.adapters.outbound.postgres_liveness import acquire_live_connection
 from src.domain.entities.chunk import Chunk
 from src.domain.entities.paper import Paper, StoredPaper, StoreStats
 from src.domain.ports.vector_store import VectorStorePort
@@ -56,6 +58,7 @@ class PostgresVectorStore(VectorStorePort):
         pool_max_size: int = 10,
         command_timeout: float = 30.0,
         acquire_timeout: float = 10.0,
+        ping_timeout: float = 2.0,
     ):
         """Initialize the PostgreSQL vector store.
 
@@ -65,12 +68,15 @@ class PostgresVectorStore(VectorStorePort):
             pool_max_size: Maximum connection pool size.
             command_timeout: Max seconds a single statement may run.
             acquire_timeout: Max seconds to wait for a free connection.
+            ping_timeout: Max seconds a checked-out connection may take to
+                answer a liveness ping before it is replaced.
         """
         self._database_url = database_url
         self._pool_min_size = pool_min_size
         self._pool_max_size = pool_max_size
         self._command_timeout = command_timeout
         self._acquire_timeout = acquire_timeout
+        self._ping_timeout = ping_timeout
         self._pool: asyncpg.Pool | None = None
         self._pool_lock = asyncio.Lock()
 
@@ -98,6 +104,12 @@ class PostgresVectorStore(VectorStorePort):
                 )
                 logger.info("PostgreSQL connection pool created")
         return self._pool
+
+    def _checkout(self, pool: asyncpg.Pool) -> AbstractAsyncContextManager[asyncpg.Connection]:
+        """Check out a connection that has just answered a liveness ping."""
+        return acquire_live_connection(
+            pool, ping_timeout=self._ping_timeout, acquire_timeout=self._acquire_timeout
+        )
 
     async def _init_connection(self, conn: asyncpg.Connection) -> None:
         """Initialize a connection with pgvector support."""
@@ -134,7 +146,7 @@ class PostgresVectorStore(VectorStorePort):
         authors = [_sanitize_text(a) for a in paper.authors]
         abstract = _sanitize_text(paper.abstract)
 
-        async with pool.acquire() as conn, conn.transaction():
+        async with self._checkout(pool) as conn, conn.transaction():
             paper_id = await conn.fetchval(
                 """
                 INSERT INTO papers (id, arxiv_id, title, authors, abstract, url, pdf_url)
@@ -210,7 +222,7 @@ class PostgresVectorStore(VectorStorePort):
             # Every requested id was malformed, so nothing can match.
             return []
 
-        async with pool.acquire() as conn:
+        async with self._checkout(pool) as conn:
             if scoped_ids:
                 rows = await conn.fetch(
                     """
@@ -273,7 +285,7 @@ class PostgresVectorStore(VectorStorePort):
         """Get statistics about the vector store."""
         pool = await self._get_pool()
 
-        async with pool.acquire() as conn:
+        async with self._checkout(pool) as conn:
             chunk_count = await conn.fetchval("SELECT COUNT(*) FROM chunks")
             paper_count = await conn.fetchval("SELECT COUNT(*) FROM papers")
 
@@ -283,7 +295,7 @@ class PostgresVectorStore(VectorStorePort):
         """List all papers held in the store."""
         pool = await self._get_pool()
 
-        async with pool.acquire() as conn:
+        async with self._checkout(pool) as conn:
             rows = await conn.fetch(
                 """
                 SELECT
@@ -327,7 +339,7 @@ class PostgresVectorStore(VectorStorePort):
 
         # The DELETE, not the count, is what proves the paper existed: using the
         # chunk count as a proxy deleted zero-chunk papers while reporting them missing.
-        async with pool.acquire() as conn, conn.transaction():
+        async with self._checkout(pool) as conn, conn.transaction():
             count = await conn.fetchval(
                 "SELECT COUNT(*) FROM chunks WHERE paper_id = $1",
                 paper_id,
@@ -352,7 +364,7 @@ class PostgresVectorStore(VectorStorePort):
         """
         pool = await self._get_pool()
 
-        async with pool.acquire() as conn:
+        async with self._checkout(pool) as conn:
             rows = await conn.fetch(
                 """
                 SELECT paper_id, embedding
