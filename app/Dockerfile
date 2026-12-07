@@ -10,8 +10,10 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     curl \
     && rm -rf /var/lib/apt/lists/*
 
-# Install uv for fast Python package management
-COPY --from=ghcr.io/astral-sh/uv:latest /uv /usr/local/bin/uv
+# Install uv for fast Python package management. Pinned to the same version as
+# CI (setup-uv in .github/workflows/ci.yml) so `--locked` judges the lockfile
+# the same way in both places; bump them together.
+COPY --from=ghcr.io/astral-sh/uv:0.13.13 /uv /usr/local/bin/uv
 
 # Copy dependency files (lockfile pins exact versions for reproducible builds)
 COPY pyproject.toml uv.lock ./

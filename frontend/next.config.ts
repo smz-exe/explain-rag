@@ -31,6 +31,13 @@ const csp = [
 ].join("; ");
 
 const nextConfig: NextConfig = {
+  // Next 16.5+ writes a generic AGENTS.md on `next dev` by default (both
+  // settings below feed it); agent instructions for this repo are kept out of
+  // the public tree
+  agentRules: false,
+  experimental: {
+    agentUpgrade: false,
+  },
   async headers() {
     return [
       {
