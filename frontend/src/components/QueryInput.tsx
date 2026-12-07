@@ -17,6 +17,8 @@ interface QueryInputProps {
   isLoading?: boolean;
   /** Prefilled question text */
   defaultQuestion?: string;
+  /** Questions offered as one-click buttons; none are shown when empty */
+  examples?: readonly string[];
 }
 
 export interface QueryInputHandle {
@@ -25,7 +27,7 @@ export interface QueryInputHandle {
 
 export const QueryInput = forwardRef<QueryInputHandle, QueryInputProps>(
   function QueryInput(
-    { onSubmit, isLoading = false, defaultQuestion = "" },
+    { onSubmit, isLoading = false, defaultQuestion = "", examples = [] },
     ref
   ) {
     const [question, setQuestion] = useState(defaultQuestion);
@@ -49,15 +51,24 @@ export const QueryInput = forwardRef<QueryInputHandle, QueryInputProps>(
       },
     }));
 
+    const ask = (text: string) => {
+      onSubmit({
+        question: text,
+        top_k: topK,
+        enable_reranking: enableReranking,
+      });
+    };
+
     const handleSubmit = (e: React.SyntheticEvent<HTMLFormElement>) => {
       e.preventDefault();
       if (question.trim()) {
-        onSubmit({
-          question: question.trim(),
-          top_k: topK,
-          enable_reranking: enableReranking,
-        });
+        ask(question.trim());
       }
+    };
+
+    const askExample = (example: string) => {
+      setQuestion(example);
+      ask(example);
     };
 
     return (
@@ -123,6 +134,27 @@ export const QueryInput = forwardRef<QueryInputHandle, QueryInputProps>(
             )}
           </Button>
         </div>
+
+        {examples.length > 0 && (
+          <div className="space-y-2">
+            <p className="text-atlas-text-secondary text-xs">Or try one:</p>
+            <div className="flex flex-col items-start gap-2">
+              {examples.map((example) => (
+                <Button
+                  key={example}
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  className="h-auto py-1.5 text-left text-xs font-normal whitespace-normal"
+                  disabled={isLoading}
+                  onClick={() => askExample(example)}
+                >
+                  {example}
+                </Button>
+              ))}
+            </div>
+          </div>
+        )}
       </form>
     );
   }
