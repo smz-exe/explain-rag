@@ -28,6 +28,9 @@ class StubVectorStore(VectorStorePort):
     async def list_papers(self):
         return []
 
+    async def update_paper_metadata(self, paper):
+        return False
+
     async def delete_paper(self, paper_id):
         return None
 
