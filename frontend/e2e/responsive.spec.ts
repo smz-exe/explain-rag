@@ -226,8 +226,11 @@ test.describe("Responsive Design - Desktop", () => {
   test("should show papers panel on left side", async ({ page }) => {
     await page.goto("/");
 
-    // Papers panel should show cluster (use last() as desktop layout is second in DOM)
-    await expect(page.getByText("Test Cluster").last()).toBeVisible();
+    // Papers panel should show cluster (use last() as desktop layout is second
+    // in DOM; by role, since the 3D view also writes the cluster's name)
+    await expect(
+      page.getByRole("button", { name: /cluster: Test Cluster/ }).last()
+    ).toBeVisible();
     await expect(page.getByText("Test Paper").last()).toBeVisible();
   });
 });

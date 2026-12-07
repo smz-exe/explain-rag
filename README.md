@@ -14,7 +14,7 @@ Explainable Retrieval-Augmented Generation over arXiv papers. Every answer carri
 - **Cited answers** — bracket citations map every claim in the answer to the retrieved chunks it came from
 - **Claim-level faithfulness verification** — the answer is decomposed into claims and each is checked against the retrieved context, with verdict, evidence chunks, and reasoning. Verification runs as a background task, so the answer returns in ~9s instead of ~42s and the report fills in while you read
 - **Cross-encoder reranking** — optional; each chunk displays its vector rank next to its reranked rank
-- **Research Atlas** — UMAP projection of all paper embeddings into 3D, colored by HDBSCAN clusters found in a separate 10-dimensional UMAP space; queries are projected into the same 3D space with connections to the retrieved papers
+- **Research Atlas** — UMAP projection of all paper embeddings into 3D, grouped by HDBSCAN clusters found in a separate 10-dimensional UMAP space. Each cluster is numbered and named by the terms that set it apart from the others (class-based TF-IDF over titles and abstracts); pointing at a cluster in the list or the view fades the rest. Queries are projected into the same 3D space with connections to the retrieved papers
 - **Timing trace** — measured latency for every pipeline stage
 
 <img src="assets/faithfulness-detail.png" width="360" alt="Faithfulness report: per-claim verdicts with evidence and reasoning">

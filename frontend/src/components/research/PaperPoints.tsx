@@ -15,18 +15,22 @@ interface PaperPointsProps {
   papers: Paper[];
   selectedPaperId?: string;
   highlightedPaperIds?: string[];
+  /** Fade papers outside this cluster (-1: unclustered); none when null */
+  focusedClusterId?: number | null;
   onPaperClick?: (paperId: string) => void;
   onPaperHover?: (paperId: string | null) => void;
 }
 
 /**
  * Renders paper points as spheres in 3D space.
- * Size based on chunk count, color based on cluster.
+ * Size based on chunk count, color based on cluster. Papers outside a
+ * focused cluster fade back so the focused one stands out without colour.
  */
 export function PaperPoints({
   papers,
   selectedPaperId,
   highlightedPaperIds = [],
+  focusedClusterId = null,
   onPaperClick,
   onPaperHover,
 }: PaperPointsProps) {
@@ -38,6 +42,9 @@ export function PaperPoints({
           paper={paper}
           isSelected={paper.paper_id === selectedPaperId}
           isHighlighted={highlightedPaperIds.includes(paper.paper_id)}
+          isDimmed={
+            focusedClusterId !== null && paper.cluster_id !== focusedClusterId
+          }
           onClick={onPaperClick}
           onHover={onPaperHover}
         />
@@ -50,6 +57,7 @@ interface PaperPointProps {
   paper: Paper;
   isSelected: boolean;
   isHighlighted: boolean;
+  isDimmed: boolean;
   onClick?: (paperId: string) => void;
   onHover?: (paperId: string | null) => void;
 }
@@ -58,10 +66,12 @@ const PaperPoint = memo(function PaperPoint({
   paper,
   isSelected,
   isHighlighted,
+  isDimmed,
   onClick,
   onHover,
 }: PaperPointProps) {
   const meshRef = useRef<THREE.Mesh>(null);
+  const materialRef = useRef<THREE.MeshStandardMaterial>(null);
   const [hovered, setHovered] = useState(false);
 
   // Cached Vector3 for animation to avoid allocations in useFrame
@@ -104,12 +114,20 @@ const PaperPoint = memo(function PaperPoint({
     };
   }, []);
 
-  // Animate scale on hover/selection
+  // Animate scale on hover/selection and fade in or out of focus
   useFrame(() => {
     if (!meshRef.current) return;
     const targetScale = hovered || isSelected ? 1.3 : 1;
     targetScaleRef.current.set(targetScale, targetScale, targetScale);
     meshRef.current.scale.lerp(targetScaleRef.current, 0.1);
+
+    const material = materialRef.current;
+    if (!material) return;
+    const targetOpacity = isDimmed ? visualization.focus.dimmedOpacity : 1;
+    const remaining = targetOpacity - material.opacity;
+    if (Math.abs(remaining) > 0.001) {
+      material.opacity += remaining * visualization.focus.fadeRate;
+    }
   });
 
   const handlePointerOver = () => {
@@ -137,7 +155,13 @@ const PaperPoint = memo(function PaperPoint({
       onClick={handleClick}
     >
       <sphereGeometry args={sphereArgs} />
+      {/* Always transparent: toggling it at runtime would force a shader
+          recompile. A faded paper stops writing depth so the focused
+          cluster behind it still shows through. */}
       <meshStandardMaterial
+        ref={materialRef}
+        transparent
+        depthWrite={!isDimmed}
         color={baseColor}
         emissive={isHighlighted ? baseColor : 0x000000}
         emissiveIntensity={isHighlighted ? 0.3 : 0}
@@ -165,7 +189,12 @@ const PaperPoint = memo(function PaperPoint({
       {isSelected && (
         <mesh>
           <ringGeometry args={ringArgs} />
-          <meshBasicMaterial color={0x000000} side={THREE.DoubleSide} />
+          <meshBasicMaterial
+            color={0x000000}
+            side={THREE.DoubleSide}
+            transparent
+            opacity={isDimmed ? visualization.focus.dimmedOpacity : 1}
+          />
         </mesh>
       )}
     </mesh>

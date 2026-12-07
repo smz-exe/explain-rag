@@ -12,6 +12,7 @@ import type { QueryCoords, QueryInputHandle } from "@/components";
 import type { QueryCreatedResponse } from "@/api/model";
 import { useQueryQueryPost } from "@/api/queries/query/query";
 import { useEmbeddingSpace } from "@/hooks/useEmbeddingSpace";
+import { useClusterFocus } from "@/hooks/useClusterFocus";
 
 export default function Home() {
   const [response, setResponse] = useState<QueryCreatedResponse | null>(null);
@@ -29,6 +30,9 @@ export default function Home() {
     error: spaceError,
     refetch: refetchSpace,
   } = useEmbeddingSpace();
+
+  // Cluster under the pointer or keyboard, in the list or the 3D view
+  const { focusedClusterId, onClusterFocus } = useClusterFocus(papers);
 
   const queryMutation = useQueryQueryPost({
     mutation: {
@@ -125,6 +129,8 @@ export default function Home() {
           error={spaceError}
           onRetry={refetchSpace}
           selectedPaperId={selectedPaperId}
+          focusedClusterId={focusedClusterId}
+          onClusterFocus={onClusterFocus}
           onPaperSelect={(paperId) => {
             setSelectedPaperId(paperId);
           }}
@@ -161,6 +167,9 @@ export default function Home() {
       visualization={
         <EmbeddingSpace
           papers={papers}
+          clusters={clusters}
+          focusedClusterId={focusedClusterId}
+          onClusterFocus={onClusterFocus}
           selectedPaperId={selectedPaperId}
           queryCoords={queryCoords}
           isLoading={isLoadingSpace}
