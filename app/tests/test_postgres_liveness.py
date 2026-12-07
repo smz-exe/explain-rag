@@ -14,7 +14,9 @@ once, the rest of the pool is expired too.
 import asyncio
 import logging
 import os
+import re
 from contextlib import asynccontextmanager, suppress
+from pathlib import Path
 from urllib.parse import urlsplit, urlunsplit
 
 import asyncpg
@@ -154,6 +156,23 @@ class TestAcquireLiveConnection:
                 pytest.fail("no connection should have been handed out")
 
         assert dead.terminated
+
+
+OUTBOUND_ADAPTERS = Path(__file__).resolve().parents[1] / "src" / "adapters" / "outbound"
+BARE_CHECKOUT = re.compile(r"pool\.acquire\(")
+
+
+def test_every_adapter_checkout_goes_through_the_liveness_check():
+    """A bare pool.acquire() hands out connections a suspend may have killed."""
+    offenders = [
+        f"{path.name}:{number}"
+        for path in sorted(OUTBOUND_ADAPTERS.glob("*.py"))
+        if path.name != "postgres_liveness.py"
+        for number, line in enumerate(path.read_text().splitlines(), start=1)
+        if BARE_CHECKOUT.search(line)
+    ]
+
+    assert not offenders, f"check out through acquire_live_connection instead: {offenders}"
 
 
 # The relay tests need a real server; they follow the same rule as

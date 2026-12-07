@@ -403,7 +403,7 @@ class PostgresVectorStore(VectorStorePort):
         """
         pool = await self._get_pool()
 
-        async with pool.acquire() as conn:
+        async with self._checkout(pool) as conn:
             rows = await conn.fetch(
                 """
                 SELECT p.id
