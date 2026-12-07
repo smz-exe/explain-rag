@@ -1,12 +1,15 @@
 """HDBSCAN clustering adapter."""
 
 import asyncio
+import logging
 
 import hdbscan
 import numpy as np
 
 from src.domain.ports.clustering import ClusteringPort
 from src.domain.ports.dimensionality_reduction import DimensionalityReductionPort
+
+logger = logging.getLogger(__name__)
 
 
 class HDBSCANClusterer(ClusteringPort):
@@ -71,10 +74,11 @@ class HDBSCANClusterer(ClusteringPort):
             List of cluster labels, one per embedding.
             -1 indicates noise/outlier (not assigned to any cluster).
         """
-        if not embeddings:
-            self._labels = np.array([])
+        if len(embeddings) < 2:
+            # HDBSCAN needs two points; a lone paper is noise, not a cluster
+            self._labels = np.full(len(embeddings), -1)
             self._cluster_count = 0
-            return []
+            return self._labels.tolist()
 
         points = await self._clustering_space(embeddings)
         min_cluster_size = self._effective_min_cluster_size(len(points))
@@ -108,6 +112,14 @@ class HDBSCANClusterer(ClusteringPort):
         projected = await self._reducer.fit_transform(
             embeddings, n_components=self._reduced_dimensions
         )
+        if any(len(point) != self._reduced_dimensions for point in projected):
+            # UMAPReducer's NaN fallback returns 3-d points on a line, whatever
+            # was requested; density clustering on that would be meaningless
+            logger.warning(
+                "Reducer did not return %d dimensions; clustering the raw embeddings",
+                self._reduced_dimensions,
+            )
+            return embeddings
         return [list(point) for point in projected]
 
     def _effective_min_cluster_size(self, n_points: int) -> int:

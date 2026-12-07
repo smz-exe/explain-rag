@@ -1,23 +1,18 @@
 """Tests for clustering adapters."""
 
+import logging
 from pathlib import Path
-from typing import Any
 
 import numpy as np
 import pytest
 from sklearn.metrics import adjusted_rand_score
 
 from src.adapters.outbound.hdbscan_clusterer import HDBSCANClusterer
-from src.adapters.outbound.umap_reducer import UMAPReducer
 from src.config import Settings
 from src.domain.ports.dimensionality_reduction import DimensionalityReductionPort
+from src.main import build_clusterer
 
 FIXTURES = Path(__file__).parent / "fixtures"
-
-
-def _default(field: str) -> Any:
-    """Shipped default of a Settings field, read without loading the environment."""
-    return Settings.model_fields[field].default
 
 
 def _blobs(*specs: tuple[float, float, int]) -> list[list[float]]:
@@ -157,6 +152,16 @@ class TestHDBSCANClusterer:
         assert count == len(unique_clusters)
 
     @pytest.mark.asyncio
+    async def test_single_point_is_noise(self):
+        """HDBSCAN needs at least two points; one paper is reported as noise."""
+        clusterer = HDBSCANClusterer()
+
+        labels = await clusterer.cluster([[0.0, 0.0]])
+
+        assert labels == [-1]
+        assert await clusterer.get_cluster_count() == 0
+
+    @pytest.mark.asyncio
     async def test_empty_dataset_cluster_count(self):
         """Test cluster count with empty dataset."""
         clusterer = HDBSCANClusterer()
@@ -267,8 +272,8 @@ class TestHDBSCANClustererProjection:
         """UMAP cannot embed n points into n - 1 dimensions, so tiny corpora stay raw."""
         half = n_points // 2
         reducer = RecordingReducer(
-            [(0.0, 0.01 * i) for i in range(half)]
-            + [(10.0, 0.01 * i) for i in range(half, n_points)]
+            [(0.0, 0.01 * i) + (0.0,) * 8 for i in range(half)]
+            + [(10.0, 0.01 * i) + (0.0,) * 8 for i in range(half, n_points)]
         )
         clusterer = HDBSCANClusterer(min_cluster_size=2, reducer=reducer, reduced_dimensions=10)
         embeddings = _blobs((0.0, 0.0, half), (10.0, 10.0, n_points - half))
@@ -278,6 +283,22 @@ class TestHDBSCANClustererProjection:
         assert reducer.calls == ([(n_points, 10)] if projected else [])
         assert len(labels) == n_points
         assert await clusterer.get_cluster_count() == 2
+
+    @pytest.mark.asyncio
+    async def test_projection_of_wrong_dimensionality_falls_back_to_raw_space(self, caplog):
+        """UMAP's NaN fallback returns 3-d points on a line whatever was asked for;
+        clustering those would be meaningless, so the raw vectors are used."""
+        reducer = RecordingReducer([(2.0 * i, 0.0, 0.0) for i in range(12)])
+        clusterer = HDBSCANClusterer(min_cluster_size=3, reducer=reducer, reduced_dimensions=10)
+
+        with caplog.at_level(logging.WARNING):
+            labels = await clusterer.cluster(_blobs((0.0, 0.0, 6), (10.0, 10.0, 6)))
+
+        assert reducer.calls == [(12, 10)]
+        assert await clusterer.get_cluster_count() == 2
+        assert len(set(labels[:6])) == 1 and len(set(labels[6:])) == 1
+        assert labels[0] != labels[6]
+        assert "dimensions" in caplog.text
 
     def test_rejects_projection_below_two_dimensions(self):
         with pytest.raises(ValueError, match="reduced_dimensions"):
@@ -317,22 +338,13 @@ class TestSeedCorpusClustering:
         was seed 42, the one production uses.
         """
         embeddings, themes = self._fixture()
-        shipped = HDBSCANClusterer(
-            min_cluster_size=_default("hdbscan_min_cluster_size"),
-            min_samples=_default("hdbscan_min_samples"),
-            min_cluster_fraction=_default("hdbscan_min_cluster_fraction"),
-            max_cluster_fraction=_default("hdbscan_max_cluster_fraction"),
-            reducer=UMAPReducer(
-                n_neighbors=_default("umap_n_neighbors"),
-                min_dist=_default("cluster_umap_min_dist"),
-                random_state=seed,
-            ),
-            reduced_dimensions=_default("cluster_umap_n_components"),
-        )
+        # Shipped defaults, without reading the environment
+        settings = Settings.model_construct()
+        shipped = build_clusterer(settings, random_state=seed)
 
         labels = await shipped.cluster(embeddings)
 
         assert adjusted_rand_score(themes, labels) > 0.3
         assert await shipped.get_cluster_count() >= 6
         largest = max(labels.count(label) for label in set(labels) - {-1})
-        assert largest <= len(labels) * _default("hdbscan_max_cluster_fraction")
+        assert largest <= len(labels) * settings.hdbscan_max_cluster_fraction

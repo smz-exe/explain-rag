@@ -60,6 +60,26 @@ logging.basicConfig(
 logger = logging.getLogger(__name__)
 
 
+def build_clusterer(settings: Settings, random_state: int = 42) -> HDBSCANClusterer:
+    """Build the Research Atlas clusterer from settings.
+
+    It gets a UMAP reducer of its own: the display reducer must stay fitted to
+    the 3D space, since queries are projected through it.
+    """
+    return HDBSCANClusterer(
+        min_cluster_size=settings.hdbscan_min_cluster_size,
+        min_samples=settings.hdbscan_min_samples,
+        min_cluster_fraction=settings.hdbscan_min_cluster_fraction,
+        max_cluster_fraction=settings.hdbscan_max_cluster_fraction,
+        reducer=UMAPReducer(
+            n_neighbors=settings.umap_n_neighbors,
+            min_dist=settings.cluster_umap_min_dist,
+            random_state=random_state,
+        ),
+        reduced_dimensions=settings.cluster_umap_n_components,
+    )
+
+
 def create_app(
     *,
     embedding: EmbeddingPort | None = None,
@@ -198,20 +218,7 @@ def create_app(
 
     if clusterer is None:
         logger.info("Initializing clustering adapter (HDBSCAN)")
-        # A reducer of its own: the display reducer must stay fitted to the 3D
-        # space, since queries are projected through it
-        clusterer = HDBSCANClusterer(
-            min_cluster_size=settings.hdbscan_min_cluster_size,
-            min_samples=settings.hdbscan_min_samples,
-            min_cluster_fraction=settings.hdbscan_min_cluster_fraction,
-            max_cluster_fraction=settings.hdbscan_max_cluster_fraction,
-            reducer=UMAPReducer(
-                n_neighbors=settings.umap_n_neighbors,
-                min_dist=settings.cluster_umap_min_dist,
-                random_state=42,
-            ),
-            reduced_dimensions=settings.cluster_umap_n_components,
-        )
+        clusterer = build_clusterer(settings)
 
     # Preload models at startup to avoid cold start on first query
     # Only preload if using real adapters (they have preload method)
