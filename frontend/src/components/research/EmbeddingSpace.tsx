@@ -91,6 +91,8 @@ interface EmbeddingSpaceProps {
   queryCoords?: QueryCoords;
   /** Loading state */
   isLoading?: boolean;
+  /** Set when papers or clusters failed to load */
+  error?: Error | null;
   /** Callback when a paper point is clicked */
   onPaperClick?: (paperId: string) => void;
   /** Callback when hovering over a paper */
@@ -108,6 +110,7 @@ export function EmbeddingSpace({
   selectedPaperId,
   queryCoords,
   isLoading,
+  error,
   onPaperClick,
   onPaperHover,
   className,
@@ -119,6 +122,23 @@ export function EmbeddingSpace({
         <div className="text-atlas-text-secondary text-center">
           <LoadingSpinner />
           <p className="mt-3 text-sm">Loading embedding space...</p>
+        </div>
+      </div>
+    );
+  }
+
+  // Load failure: the papers panel carries the details and the retry button
+  if (error) {
+    return (
+      <div className={cn("flex h-full items-center justify-center", className)}>
+        <div className="text-atlas-text-secondary text-center">
+          <EmptyStateIcon />
+          <p className="mt-3 text-sm font-medium">
+            Embedding space unavailable
+          </p>
+          <p className="mt-1 text-xs opacity-60">
+            The papers could not be loaded from the backend
+          </p>
         </div>
       </div>
     );
